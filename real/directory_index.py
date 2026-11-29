@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
+from fs_ops import file_signature
 from fs_paths import is_hidden, is_reparse_point
 
 
@@ -41,6 +43,9 @@ class DirectoryFilter:
 class DirectoryListing:
     inventory: tuple
     visible: tuple
+    signature: dict | None = None
+    scanned_at: float = 0
+    options: tuple | None = None
 
 
 @dataclass(slots=True)
@@ -113,10 +118,18 @@ class DirectoryIndexJob(QRunnable):
 
     def run(self):
         entries, error = [], ""
+        signature, scanned_at = None, 0
         column, descending, grouping, folders_first = self.options
         details_needed = column in (2, 3) or grouping in ("Date", "Size")
         try:
             cached = getattr(self.node, "inventory", None)
+            signature = file_signature(self.node.path)
+            if (
+                details_needed
+                or signature != getattr(self.node, "inventory_signature", None)
+                or time.monotonic() - getattr(self.node, "inventory_at", 0) > 2
+            ):
+                cached = None
             with os.scandir(self.node.path) as iterator:
                 for item in () if cached is not None else iterator:
                     if self.cancelled.is_set():
@@ -146,12 +159,24 @@ class DirectoryIndexJob(QRunnable):
                         continue
             if cached is not None:
                 entries = list(cached)
-            entries.sort(
-                key=lambda item: (entry_group(item, grouping), entry_key(item, column)),
-                reverse=descending,
-            )
-            if folders_first:
-                entries.sort(key=lambda item: not item.is_directory)
+                scanned_at = self.node.inventory_at
+            else:
+                scanned_at = time.monotonic()
+            if (
+                cached is None
+                or getattr(self.node, "inventory_options", None) != self.options
+            ):
+                entries.sort(
+                    key=lambda item: (
+                        entry_group(item, grouping),
+                        entry_key(item, column),
+                    ),
+                    reverse=descending,
+                )
+                if folders_first:
+                    entries.sort(key=lambda item: not item.is_directory)
+            if file_signature(self.node.path) != signature:
+                signature = None
         except OSError as exception:
             error = str(exception)
         finally:
@@ -164,7 +189,12 @@ class DirectoryIndexJob(QRunnable):
                     tuple(entries),
                     tuple(
                         entry for entry in entries if self.local_filter.accepts(entry)
-                    ),
+                    )
+                    if self.local_filter.active
+                    else tuple(entries),
+                    signature,
+                    scanned_at,
+                    self.options,
                 ),
                 error,
             )

@@ -38,6 +38,9 @@ class FileNode:
     children: list[FileNode] = field(default_factory=list)
     entries: list | tuple | None = None
     inventory: tuple | None = None
+    inventory_signature: dict | None = None
+    inventory_at: float = 0
+    inventory_options: tuple | None = None
     job: DirectoryIndexJob | None = None
     fully_loaded: bool = False
     details_loaded: bool = False
@@ -305,6 +308,9 @@ class FileTreeModel(QAbstractItemModel):
         if entries is None:
             return
         node.inventory = entries.inventory
+        node.inventory_signature = entries.signature
+        node.inventory_at = entries.scanned_at
+        node.inventory_options = entries.options
         node.entries = entries.visible
         if node is self.root:
             self.listing_counts.emit(len(entries.visible), len(entries.inventory))
@@ -360,7 +366,12 @@ class FileTreeModel(QAbstractItemModel):
         options = (column, descending, grouping, folders_first)
         if options != self.sort_options:
             self.sort_options = options
-            self.refresh()
+            if self.root is not None and self.root.inventory is not None:
+                index = self.index(0, 0)
+                self.release_children(index, preserve_inventory=True)
+                self.fetchMore(index)
+            else:
+                self.refresh()
 
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         node = self.node_from_index(index)

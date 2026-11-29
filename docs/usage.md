@@ -325,3 +325,91 @@ Real/Virtual/Plan switching and groups tools under **Explore**, **Plan and desig
 Virtual design, Snapshot, Plan Apply/Undo/recovery, synchronization, hashes, ZIP,
 duplicate analysis and disk tools remain available. Fixed command IDs, recent commands,
 favorites, legacy English/Korean aliases and existing shortcuts are preserved.
+
+## Final explorer improvements
+
+### Hierarchical comparison
+
+Choose **Tree comparison…** from a Snapshot comparison, **Compare Folders**, or
+**Diff / Simulate**. The existing table remains available. Filter by status/path
+or choose changed entries only; ancestors remain as context. Folder badges count
+matching locations, including both old and new locations for move/rename candidates.
+The selected row shows stored before/after metadata and its decision evidence.
+Metadata equality does not prove content equality. Folder comparison includes
+SHA-256 values only when its existing verification engine calculated them.
+
+Deleted paths are virtual entries. Plan rows describe proposed changes, not files
+already written. Neither can be opened or dragged as current files. **Reveal current
+item** is available only for recorded after-items and checks the live path again.
+A missing current item does not erase the comparison evidence. Builds and filters
+run in cancellable workers; children page in 256 rows at a time. Snapshot GUI
+comparison retains unchanged rows; Plan simulation only exposes the changes and
+issues actually supplied by its engine.
+
+### Search list and tree
+
+Choose **List results** or **Tree results** next to search tools. Both modes share
+name/content matching, presets, history and JSON/CSV export. Tree mode projects
+only result paths and required ancestors; it does not scan the filesystem again.
+Partial results update in the background, while changed requests invalidate older
+projections. **Cancel Task**, Clear and window close cancel pending work.
+
+Matched files support existing Quick Look, Open, context actions and location
+reveal. Context-only ancestors can be selected and their paths copied; they cannot
+be pasted into, dragged out as files, renamed, deleted or otherwise mutated.
+**Copy Path** exports text references, not file-copy clipboard data. Copied quoted
+absolute paths from other applications can be pasted as files, with the usual
+validation, conflict policy and read-only checks.
+
+Repeated content hits share one file node and preserve the exact hit count; the
+projection retains at most 64 snippets per file, while the original result DB and
+exports retain all hits. Directory counts include descendant hits. Hierarchy depth
+is capped at 256 components. Restoration retains up to 512 expanded paths and 256
+selected paths, publishes at most 20,000 new rows and stops after ten seconds.
+Expansion/selection restore is batched and yields to user selection.
+
+### Progress, results and retry
+
+**Last Operation** shows original/target paths, reviewed item counts, measured
+copied bytes, current-file byte counts and outcome filters, including conflicts.
+Byte totals are known for selected regular-file copies; recursive folder totals,
+native renames and recycle-bin operations do not acquire invented byte totals or
+ETAs. Speed and remaining time are estimates, not completion guarantees. A native
+filesystem call may delay cancellation. Partial output is preserved for review.
+
+Select failed rows and choose **Retry selected failures…**. Reconfirm the conflict
+policy. Retry is limited to at most 128 failed regular-file copies/moves sharing one
+destination. It rechecks the original source signature, destination identity,
+boundary/link rules and absence of the failed target in the worker immediately
+before changing files. Existing or partial targets, changed sources, replaced
+folders and unsupported rows are blocked. Successful original rows are not rerun.
+Retry successes create a separate Undo step and normal history records. Plan,
+synchronization, deletion and recovery keep their original transaction workflows;
+individual rows from those transactions are never retried here.
+
+**Ctrl+A** loads the current folder and selects in batches. **Esc** or navigating
+the view cancels selection without changing files. Mutations are disabled during
+selection. Folder sorting reuses recently validated name inventories for at most
+two seconds; size/date sorting rereads metadata. External notifications and refresh
+still invalidate stale data. Grouped rows retain variable heights and can cost more
+than the ungrouped layout. See [performance measurements](performance.md).
+
+### Desktop integration limits
+
+File URLs and the standard Preferred DropEffect distinguish copy/cut operations;
+Unicode and multiple paths are preserved. Internal clipboard signatures are checked
+again before transferring. A completed native cut removes only consumed references,
+provided the clipboard has not been replaced in the meantime.
+
+Ctrl requests copy and Shift requests move when the drag source advertises it.
+Worker-owned transfers acknowledge copy to avoid a second source-side deletion.
+Move-only sources that cannot accept that contract are rejected; use Cut/Paste.
+Dropping on a real file uses its parent; blank folder-list space uses that list's
+folder. Virtual result paths and linked-folder targets are rejected.
+
+**Open With…** chooses an application and passes the filename as one literal
+argument. It does not change associations or install shell extensions. `.lnk`
+activation and default associations stay with the desktop. Read-only mode limits
+this application's changes; an explicitly opened external application remains
+outside that policy. Native Explorer GUI, other drives, unavailable shares and
+removable devices require the [Windows desktop checklist](windows-validation.md).

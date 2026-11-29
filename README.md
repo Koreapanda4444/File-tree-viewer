@@ -46,6 +46,23 @@ folder-size inspection/cache to show counts, depth, bytes and leading extensions
 comparison/analysis and history/recovery tools; existing commands and shortcuts remain.
 See the [tree navigation guide](docs/usage.md#tree-focused-navigation) for scope and limits.
 
+### Comparison, search and file-operation improvements
+
+**Tree comparison…** in Snapshot comparison, folder comparison and Plan Diff shows
+hierarchical change evidence with status/path filters and before/after details.
+Deleted entries and structural ancestors are read-only; metadata equality and
+move/rename candidates remain distinct from verified SHA-256 results.
+
+Real search keeps **List results** and adds **Tree results**, using the same search
+engine and exports. Matched items retain preview/file commands; synthetic ancestor
+paths cannot be used for file changes. **Last Operation** now includes measured
+bytes, current paths, available estimates and selected failed-file retries with
+fresh source/destination validation. Clipboard, drag/drop and explicit **Open With…**
+reuse the existing file engine and desktop services.
+
+See the [usage guide](docs/usage.md#final-explorer-improvements),
+[measured performance](docs/performance.md) and [Windows desktop checklist](docs/windows-validation.md).
+
 ### ZIP, Quick Look and folder totals
 
 Double-click a ZIP in Real or choose **Workspace → Explore → Browse ZIP…** to browse its
@@ -175,7 +192,12 @@ temporary fixtures. CI runs both suites on Windows and Linux. Portable EXE and Z
 checks also exercise ZIP previews/extraction, text/image/Hex/PDF Quick Look and
 folder totals inside the packaged application. Builds do not publish a Release or tag.
 
-Tree UX checks run with `python scripts/verify_tree_navigation.py`. CI retains the
-existing 44 checks and adds layout, path reveal, large-tree budgets, cancellation,
+Tree UX checks run with `python scripts/verify_tree_navigation.py`, covering
+layout, path reveal, large-tree budgets, cancellation,
 cache/summary consistency and theme checks. The Windows packaging smoke also exercises
 tree layouts, bounded expansion, nested reveal, dual-pane trees and structure summaries.
+
+`python scripts/verify_final_enhancements.py` adds comparison hierarchy, search-tree,
+clipboard/drop, progress, retry, cancellation and large-selection checks. The three
+existing suites retain all 63 tests. Native Explorer GUI interactions remain separate
+manual checks; passing automated tests does not certify those interactions.

@@ -553,6 +553,189 @@ class IntegrationChecks(unittest.TestCase):
         wait_for(lambda: not self.window.isVisible() and dialog.thread is None)
         self.assertIsNone(dialog.store)
 
+    def test_operation_progress_counts_real_bytes_and_unknown_directory_totals(self):
+        from file_operations import FileOperationTask
+
+        root = self.base / "bytes"
+        root.mkdir()
+        source = root / "large.bin"
+        source.write_bytes(b"x" * (3 * 1024**2 + 7))
+        destination = root / "out"
+        destination.mkdir()
+        seen = []
+        changes, errors = FileOperationTask(
+            "copy", sources=[source], destination=destination
+        ).run(progress_details=seen.append)
+        self.assertFalse(errors)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(seen[-1].bytes_done, source.stat().st_size)
+        self.assertEqual(seen[-1].bytes_total, source.stat().st_size)
+        self.assertEqual(seen[-1].completed, 1)
+        self.assertGreater(len(seen), 4)
+        folder = root / "folder"
+        folder.mkdir()
+        (folder / "a").write_bytes(b"abc")
+        seen.clear()
+        FileOperationTask("copy", sources=[folder], destination=destination).run(
+            progress_details=seen.append
+        )
+        self.assertIsNone(seen[-1].bytes_total)
+        self.assertEqual(seen[-1].bytes_done, 3)
+
+    def test_mid_file_cancellation_preserves_partial_output_and_pending_sources(self):
+        from file_operations import FileOperationTask
+
+        source = self.base / "large.bin"
+        source.write_bytes(b"x" * (4 * 1024**2))
+        pending = self.base / "pending.txt"
+        pending.write_text("pending")
+        destination = self.base / "out"
+        destination.mkdir()
+        cancelled = threading.Event()
+
+        def stop(value):
+            if value.bytes_done >= 1024**2:
+                cancelled.set()
+
+        task = FileOperationTask(
+            "copy",
+            sources=[source, pending],
+            destination=destination,
+            cancelled=cancelled,
+        )
+        changes, errors = task.run(progress_details=stop)
+        self.assertEqual(changes, [])
+        self.assertTrue(errors)
+        self.assertEqual(
+            [item.status for item in task.outcomes], ["cancelled", "cancelled"]
+        )
+        self.assertTrue(source.exists())
+        self.assertTrue(pending.exists())
+        self.assertFalse((destination / pending.name).exists())
+        self.assertTrue(
+            0 < (destination / source.name).stat().st_size < source.stat().st_size
+        )
+
+    def failed_copy(self, source, destination):
+        from file_operations import FileOperationTask
+
+        with patch.object(
+            FileOperationTask, "_copy", side_effect=PermissionError("Temporary failure")
+        ):
+            task = FileOperationTask("copy", sources=[source], destination=destination)
+            changes, errors = task.run()
+        self.assertFalse(changes)
+        self.assertTrue(errors)
+        return task.outcomes[0]
+
+    def test_retry_revalidates_changed_source_existing_target_and_parent_identity(self):
+        from file_operations import FileOperationTask
+
+        source = self.base / "source.txt"
+        source.write_text("source")
+        destination = self.base / "out"
+        destination.mkdir()
+        failed = self.failed_copy(source, destination)
+        source.write_text("changed")
+        changes, errors = FileOperationTask(
+            "copy", sources=[source], destination=destination, retry_items=(failed,)
+        ).run()
+        self.assertFalse(changes)
+        self.assertTrue(errors)
+        self.assertFalse((destination / source.name).exists())
+        failed = self.failed_copy(source, destination)
+        target = destination / source.name
+        target.write_text("preserve")
+        changes, errors = FileOperationTask(
+            "copy", sources=[source], destination=destination, retry_items=(failed,)
+        ).run()
+        self.assertFalse(changes)
+        self.assertTrue(errors)
+        self.assertEqual(target.read_text(), "preserve")
+        target.unlink()
+        destination.rename(self.base / "old_destination")
+        destination.mkdir()
+        changes, errors = FileOperationTask(
+            "copy", sources=[source], destination=destination, retry_items=(failed,)
+        ).run()
+        self.assertFalse(changes)
+        self.assertTrue(errors)
+        self.assertFalse((destination / source.name).exists())
+
+    def test_retry_only_failed_items_preserves_history_and_separate_undo_steps(self):
+        from file_operations import FileConflictPolicy, FileOperationTask
+
+        root = self.base / "retry"
+        root.mkdir()
+        a, b = root / "a.txt", root / "b.txt"
+        a.write_text("a")
+        b.write_text("b")
+        destination = root / "out"
+        destination.mkdir()
+        page = self.window.real_page
+        page.set_root(root)
+        original = FileOperationTask._copy
+
+        def fail_one(task, path):
+            if path == a:
+                raise PermissionError("Temporary failure")
+            return original(task, path)
+
+        with (
+            patch.object(FileOperationTask, "_copy", fail_one),
+            patch("ui.real_explorer.show_error"),
+        ):
+            page._start_file_operation("copy", sources=[a, b], destination=destination)
+            wait_for(lambda: not page.operation_is_running)
+        failed = [
+            item for item in page.operation_results.items if item.status == "failed"
+        ]
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(len(page.undo_stack), 1)
+        self.assertTrue(page.retry_failed_items(failed, FileConflictPolicy.STOP))
+        wait_for(lambda: not page.operation_is_running)
+        self.assertEqual(
+            sorted(p.name for p in destination.iterdir()), ["a.txt", "b.txt"]
+        )
+        self.assertEqual(len(page.undo_stack), 2)
+        page.undo_last_operation()
+        wait_for(lambda: not page.operation_is_running)
+        self.assertFalse((destination / a.name).exists())
+        self.assertTrue((destination / b.name).exists())
+        page.undo_last_operation()
+        wait_for(lambda: not page.operation_is_running)
+        self.assertFalse((destination / b.name).exists())
+        self.assertEqual(a.read_text(), "a")
+        self.assertEqual(b.read_text(), "b")
+
+    def test_retry_is_unavailable_for_transactions_and_read_only_mode(self):
+        from file_operations import FileConflictPolicy
+        from ui.operation_results import OperationResultsDialog
+        from write_policy import policy
+
+        source = self.base / "a"
+        source.touch()
+        destination = self.base / "out"
+        destination.mkdir()
+        failed = self.failed_copy(source, destination)
+        page = self.window.real_page
+        page.set_root(self.base)
+        page.operation_results.reset_operation("plan", 1)
+        page.operation_results.append_items([failed])
+        page.operation_results.finish()
+        self.assertFalse(page.retry_failed_items([failed], FileConflictPolicy.RENAME))
+        page.operation_results.action = "copy"
+        policy.set_read_only(True)
+        dialog = OperationResultsDialog(page)
+        dialog.table.selectRow(0)
+        dialog.refresh()
+        self.assertFalse(dialog.retry.isEnabled())
+        self.assertFalse(page.retry_failed_items([failed], FileConflictPolicy.RENAME))
+        self.assertIsNone(page.operation_thread)
+        self.assertFalse((destination / source.name).exists())
+        dialog.reject()
+        dialog.deleteLater()
+
 
 if __name__ == "__main__":
     unittest.main()

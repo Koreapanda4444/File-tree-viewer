@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QInputDialog,
     QProgressBar,
     QPushButton,
     QTableView,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 from ui.i18n import add_choices, choice_text, tr
 from ui.widgets import PlainLabel
 from virtual.storage import format_size
+from write_policy import policy
 
 INVALID_INDEX = QModelIndex()
 
@@ -36,6 +38,7 @@ class OperationResultsModel(QAbstractTableModel):
         super().__init__(parent)
         self.items = []
         self.counts = Counter()
+        self.failure_counts = Counter()
         self.action = ""
         self.total = 0
         self.started = time.monotonic()
@@ -46,6 +49,7 @@ class OperationResultsModel(QAbstractTableModel):
         self.beginResetModel()
         self.items.clear()
         self.counts.clear()
+        self.failure_counts.clear()
         self.action, self.total = action, total
         self.started, self.elapsed = time.monotonic(), None
         self.progress = None
@@ -58,6 +62,7 @@ class OperationResultsModel(QAbstractTableModel):
         self.beginInsertRows(QModelIndex(), start, start + len(items) - 1)
         self.items.extend(items)
         self.counts.update(item.status for item in items)
+        self.failure_counts.update(item.failure_kind for item in items)
         self.endInsertRows()
 
     def finish(self):
@@ -73,7 +78,7 @@ class OperationResultsModel(QAbstractTableModel):
             if self.elapsed is not None
             else time.monotonic() - self.started
         )
-        return tr(
+        text = tr(
             "{action}: {done:,}/{total:,} items reviewed · {counts} · {elapsed:.1f}s",
             action=tr(self.action.title()),
             done=len(self.items),
@@ -81,12 +86,22 @@ class OperationResultsModel(QAbstractTableModel):
             counts=counts,
             elapsed=elapsed,
         )
+        if self.failure_counts["conflict"]:
+            text += tr(
+                " · Conflict failures: {count:,}", count=self.failure_counts["conflict"]
+            )
+        return text
 
     def progress_text(self):
         value = self.progress
         if value is None:
             return tr("Waiting for operation measurements")
-        duration = max(0.001, time.monotonic() - self.started)
+        duration = max(
+            0.001,
+            self.elapsed
+            if self.elapsed is not None
+            else time.monotonic() - self.started,
+        )
         rate = value.bytes_done / duration
         total = (
             format_size(value.bytes_total)
@@ -132,9 +147,12 @@ class OperationResultsModel(QAbstractTableModel):
         item = self.items[index.row()]
         if role == Qt.ItemDataRole.UserRole and index.column() == 0:
             return item.status
+        if role == int(Qt.ItemDataRole.UserRole) + 1 and index.column() == 0:
+            return item.failure_kind
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return (
-                tr(item.status),
+                tr(item.status)
+                + (tr(" (conflict)") if item.failure_kind == "conflict" else ""),
                 str(item.source or ""),
                 str(item.target or ""),
                 item.message,
@@ -173,9 +191,13 @@ class OperationResultsDialog(QDialog):
         )
         note.setWordWrap(True)
         layout.addWidget(note)
+        self.note = note
         row = QHBoxLayout()
         self.filter = QComboBox()
-        add_choices(self.filter, ("All", "success", "failed", "skipped", "cancelled"))
+        add_choices(
+            self.filter,
+            ("All", "success", "failed", "skipped", "cancelled", "conflict"),
+        )
         row.addWidget(self.filter)
         self.cancel = QPushButton(tr("Cancel After Current Item"))
         self.cancel.clicked.connect(self.cancel_operation)
@@ -186,20 +208,28 @@ class OperationResultsDialog(QDialog):
         self.proxy.setSourceModel(page.operation_results)
         self.proxy.setFilterKeyColumn(0)
         self.proxy.setFilterRole(Qt.ItemDataRole.UserRole)
-        self.filter.currentIndexChanged.connect(
-            lambda: self.proxy.setFilterFixedString(
-                "" if choice_text(self.filter) == "All" else choice_text(self.filter)
-            )
-        )
+        self.filter.currentIndexChanged.connect(self.apply_filter)
         self.table = QTableView()
         self.table.setModel(self.proxy)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         for column, width in enumerate((100, 300, 300)):
             self.table.setColumnWidth(column, width)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        self.retry = buttons.addButton(
+            tr("Retry selected failures…"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        self.retry.clicked.connect(self.retry_selected)
+        for title, side in (("Reveal source", "source"), ("Reveal target", "target")):
+            button = buttons.addButton(
+                tr(title), QDialogButtonBox.ButtonRole.ActionRole
+            )
+            button.clicked.connect(
+                lambda checked=False, key=side: self.reveal_selected(key)
+            )
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.timer = QTimer(self)
@@ -224,6 +254,73 @@ class OperationResultsDialog(QDialog):
         if total:
             self.bar.setValue(min(1000, int(done / total * 1000)))
         self.cancel.setEnabled(self.page.operation_is_running and not self.cancelling)
+        rows = self.selected_items()
+        self.retry.setEnabled(
+            not self.page.operation_is_running
+            and not policy.read_only
+            and 0 < len(rows) <= 128
+            and all(
+                item.status == "failed"
+                and item.retry_action in {"copy", "move"}
+                and item.source_signature
+                and item.parent_identity
+                for item in rows
+            )
+        )
+
+    def apply_filter(self):
+        value = choice_text(self.filter)
+        self.proxy.setFilterRole(
+            int(Qt.ItemDataRole.UserRole) + (1 if value == "conflict" else 0)
+        )
+        self.proxy.setFilterFixedString("" if value == "All" else value)
+
+    def selected_items(self):
+        return [
+            self.page.operation_results.items[self.proxy.mapToSource(index).row()]
+            for index in self.table.selectionModel().selectedRows(0)
+        ]
+
+    def retry_selected(self):
+        from file_operations import FileConflictPolicy
+
+        rows = self.selected_items()
+        if not rows or self.page.operation_is_running:
+            return
+        labels = [tr("Rename conflicts"), tr("Skip conflicts"), tr("Stop on conflict")]
+        value, accepted = QInputDialog.getItem(
+            self,
+            tr("Retry failed transfers"),
+            tr(
+                "Recheck conflict policy. Changed sources and existing retry targets are blocked."
+            ),
+            labels,
+            0,
+            False,
+        )
+        if accepted:
+            policy = (
+                FileConflictPolicy.RENAME,
+                FileConflictPolicy.SKIP,
+                FileConflictPolicy.STOP,
+            )[labels.index(value)]
+            if not self.page.retry_failed_items(rows, policy):
+                self.note.setText(
+                    tr(
+                        "Retry supports up to 128 failed regular-file copies or moves to one destination. Review partial output and use the original workflow for other operations."
+                    )
+                )
+            self.cancelling = False
+
+    def reveal_selected(self, side):
+        rows = self.selected_items()
+        if len(rows) != 1 or self.page.operation_is_running:
+            return
+        path = getattr(rows[0], side)
+        if path is not None and path.exists():
+            self.page.jump_to_item(str(path))
+        else:
+            self.note.setText(tr("The selected result location is no longer available"))
 
     def cancel_operation(self):
         worker = self.page.operation_worker

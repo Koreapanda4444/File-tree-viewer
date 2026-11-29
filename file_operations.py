@@ -52,6 +52,10 @@ class OperationItem:
     source: Path | None
     target: Path | None
     message: str = ""
+    failure_kind: str = ""
+    retry_action: str = ""
+    source_signature: dict | None = None
+    parent_identity: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +136,7 @@ class FileOperationTask:
         record: OperationRecord | None = None,
         conflict_policy: FileConflictPolicy | str = FileConflictPolicy.RENAME,
         cancelled: threading.Event | None = None,
+        retry_items: tuple[OperationItem, ...] | None = None,
     ) -> None:
         self._cancelled = cancelled if cancelled is not None else threading.Event()
         self.conflict_policy = FileConflictPolicy(conflict_policy)
@@ -141,6 +146,29 @@ class FileOperationTask:
         self.sources = normalize_sources(sources or [])
         self.destination = destination
         self.record = record
+        self.retry_items = {item.source: item for item in retry_items or ()}
+        if retry_items and (
+            action not in {"copy", "move"}
+            or set(self.retry_items) != set(self.sources)
+            or any(
+                item.status != "failed"
+                or item.retry_action != action
+                or not item.source_signature
+                or not item.parent_identity
+                or item.target is None
+                for item in retry_items
+            )
+        ):
+            raise ValueError("Only supported failed file transfers can be retried")
+        self._parent_identity = None
+        if destination is not None:
+            try:
+                details = file_signature(destination)
+                self._parent_identity = {
+                    key: details[key] for key in ("st_dev", "st_ino", "st_mode")
+                }
+            except OSError:
+                pass
         self._expected_sources: dict[Path, dict[str, int] | OSError] = {}
         for source in self.sources:
             if self._cancelled.is_set():
@@ -149,6 +177,8 @@ class FileOperationTask:
                 self._expected_sources[source] = file_signature(source)
             except OSError as error:
                 self._expected_sources[source] = error
+        for source, item in self.retry_items.items():
+            self._expected_sources[source] = item.source_signature
 
     def cancel(self) -> None:
         self._cancelled.set()
@@ -166,13 +196,23 @@ class FileOperationTask:
             else self.sources
         )
 
-        def report(status, item, message=""):
+        def report(status, item, message="", failure_kind=""):
             source, target = self._item_paths(item)
             result = OperationItem(
                 status,
                 source,
                 self.current_target if status in {"success", "failed"} else target,
                 message,
+                failure_kind,
+                self.action
+                if status == "failed" and self.action in {"copy", "move"}
+                else "",
+                self._expected_sources.get(source)
+                if status == "failed"
+                and isinstance(self._expected_sources.get(source), dict)
+                and stat.S_ISREG(self._expected_sources[source]["st_mode"])
+                else None,
+                self._parent_identity if status == "failed" else None,
             )
             self.outcomes.append(result)
             if item_finished is not None:
@@ -219,7 +259,12 @@ class FileOperationTask:
             except (OSError, RuntimeError, shutil.Error, ValueError) as error:
                 message = operation_error(error)
                 errors.append(f"{name}: {message}")
-                report("failed", item, message)
+                report(
+                    "cancelled" if self._cancelled.is_set() else "failed",
+                    item,
+                    message,
+                    "conflict" if isinstance(error, FileExistsError) else "error",
+                )
                 if (
                     isinstance(error, FileExistsError)
                     and self.conflict_policy is FileConflictPolicy.STOP
@@ -286,6 +331,22 @@ class FileOperationTask:
         return target
 
     def _perform(self, item: Path | FileChange) -> FileChange:
+        if isinstance(item, Path) and item in self.retry_items:
+            expected = self.retry_items[item]
+            if self.destination != expected.target.parent:
+                raise ValueError("Retry destination differs from the failed transfer")
+            checked_boundary(self.destination, self.destination, allow_leaf_link=False)
+            current = file_signature(self.destination)
+            if any(
+                current[key] != value for key, value in expected.parent_identity.items()
+            ):
+                raise FileExistsError(
+                    "Retry destination was replaced; review it before retrying"
+                )
+            if os.path.lexists(expected.target):
+                raise FileExistsError(
+                    "Retry target exists; inspect preserved or partial output before retrying"
+                )
         if isinstance(item, Path) and item in self._expected_sources:
             expected = self._expected_sources[item]
             if isinstance(expected, OSError):

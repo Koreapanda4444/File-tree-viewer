@@ -210,6 +210,20 @@ class FileCommands(QObject):
         else:
             QApplication.clipboard().clear()
 
+    def track_clipboard_move(self, paths):
+        self.pending_cut_token = self.pending_external_cut = None
+        try:
+            current, cut, payload = read_file_mime(QApplication.clipboard().mimeData())
+        except ValueError:
+            return
+        if cut and {normalized_path(path) for path in paths} <= {
+            normalized_path(path) for path in current
+        }:
+            self.pending_cut_token = payload["token"] if payload else None
+            self.pending_external_cut = (
+                tuple(map(str, current)) if payload is None else None
+            )
+
     def clipboard_changed(self):
         try:
             paths, cut, _payload = read_file_mime(QApplication.clipboard().mimeData())

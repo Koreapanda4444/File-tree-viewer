@@ -1595,6 +1595,8 @@ class RealExplorerPage(ExplorerPage):
         sources: list[Path] | None = None,
         destination: Path | None = None,
         record: OperationRecord | None = None,
+        retry_items=None,
+        conflict_policy=None,
     ) -> None:
         if not self.mutations_available():
             return False
@@ -1612,7 +1614,10 @@ class RealExplorerPage(ExplorerPage):
             sources=sources,
             destination=destination,
             record=record,
-            conflict_policy=self.transfer_policy.currentData(),
+            conflict_policy=conflict_policy
+            if conflict_policy is not None
+            else self.transfer_policy.currentData(),
+            retry_items=retry_items,
         )
         self.operation_results.reset_operation(
             action, len(sources or []) if record is None else len(record.changes)
@@ -1634,6 +1639,36 @@ class RealExplorerPage(ExplorerPage):
         self.status_changed.emit(tr("Starting {value0}...", value0=action))
         thread.start()
         return True
+
+    def retry_failed_items(self, items, conflict_policy):
+        if not items or len(items) > 128 or not self.mutations_available():
+            return False
+        action = self.operation_results.action
+        if action not in {"copy", "move"} or any(
+            item.status != "failed"
+            or item.retry_action != action
+            or not item.source_signature
+            or not item.parent_identity
+            or item.source is None
+            or item.target is None
+            for item in items
+        ):
+            return False
+        destinations = {item.target.parent for item in items}
+        if len(destinations) != 1:
+            return False
+        if not self._confirm_editor_transition():
+            return False
+        started = self._start_file_operation(
+            action,
+            sources=[item.source for item in items],
+            destination=destinations.pop(),
+            retry_items=tuple(items),
+            conflict_policy=conflict_policy,
+        )
+        if started and action == "move":
+            self.file_commands.track_clipboard_move([item.source for item in items])
+        return started
 
     def show_operation_progress(
         self,

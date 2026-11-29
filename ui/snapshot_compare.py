@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from snapshot_compare import SnapshotChangeKind, SnapshotComparison
 from ui.i18n import add_choice, tr
+from ui.result_tree import ComparisonTreeDialog
 
 INVALID_INDEX = QModelIndex()
 
@@ -156,11 +157,20 @@ class SnapshotComparisonDialog(QDialog):
         split.setSizes([430, 220])
         layout.addWidget(split, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        tree_button = buttons.addButton(
+            tr("Tree comparison…"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        tree_button.clicked.connect(self.show_tree)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.filter.currentIndexChanged.connect(self.apply_filter)
         self.table.selectionModel().currentRowChanged.connect(self.show_details)
         self.apply_filter()
+
+    def show_tree(self):
+        dialog = ComparisonTreeDialog(self.model.comparison, "snapshot", self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def apply_filter(self) -> None:
         self.model.set_kind(self.filter.currentData())

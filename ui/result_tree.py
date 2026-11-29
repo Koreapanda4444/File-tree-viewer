@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QProgressBar,
-    QPushButton,
     QSplitter,
     QVBoxLayout,
 )
@@ -260,9 +259,9 @@ class ComparisonTreeDialog(QDialog):
         self.timer.setSingleShot(True)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.start)
-        self.query.textChanged.connect(self.timer.start)
-        self.status.currentIndexChanged.connect(self.timer.start)
-        self.changed.toggled.connect(self.timer.start)
+        self.query.textChanged.connect(lambda *_: self.timer.start())
+        self.status.currentIndexChanged.connect(lambda *_: self.timer.start())
+        self.changed.toggled.connect(lambda *_: self.timer.start())
         self.start()
 
     def start(self):

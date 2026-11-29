@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from plan_diff import ChangeKind, IssueKind, PlanSimulation
 from ui.i18n import tr
+from ui.result_tree import ComparisonTreeDialog
 
 INVALID_INDEX = QModelIndex()
 
@@ -154,6 +155,10 @@ class PlanDiffDialog(QDialog):
         layout.addWidget(note)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        tree_button = buttons.addButton(
+            tr("Tree comparison…"), QDialogButtonBox.ButtonRole.ActionRole
+        )
+        tree_button.clicked.connect(lambda: self.show_tree(simulation))
         self.resolve_button: QPushButton | None = None
         if simulation.issues:
             self.resolve_button = buttons.addButton(
@@ -163,6 +168,11 @@ class PlanDiffDialog(QDialog):
             self.resolve_button.clicked.connect(self.request_resolution)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def show_tree(self, simulation):
+        dialog = ComparisonTreeDialog(simulation, "plan", self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def request_resolution(self) -> None:
         self.resolve_requested = True

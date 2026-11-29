@@ -30,6 +30,7 @@ from snapshot import SnapshotCancelled
 from sync_plan import SyncPlan
 from ui.file_compare import FileComparisonDialog
 from ui.i18n import add_choice, tr
+from ui.result_tree import ComparisonTreeDialog
 from ui.snapshot_compare import ComparisonTableModel
 from ui.sync import SyncPlanningWorker, SyncReviewDialog
 from ui.tasks import CancellableWorker, prepare_worker_thread
@@ -197,6 +198,10 @@ class FolderComparisonDialog(QDialog):
         self.compare_files_button.clicked.connect(self.compare_files)
         row.addWidget(self.compare_files_button)
         self.extra_controls = row
+        self.tree_button = QPushButton(tr("Tree comparison…"))
+        self.tree_button.setEnabled(False)
+        self.tree_button.clicked.connect(self.show_tree)
+        row.addWidget(self.tree_button)
         self.delete_extra = QCheckBox(tr("Delete destination-only items"))
         self.sync_buttons = []
         row.addWidget(self.delete_extra)
@@ -245,7 +250,14 @@ class FolderComparisonDialog(QDialog):
         if selected:
             field.setText(selected)
 
+    def show_tree(self):
+        if self.thread is None and self.comparison is not None:
+            dialog = ComparisonTreeDialog(self.comparison, "folder", self)
+            dialog.exec()
+            dialog.deleteLater()
+
     def set_running(self, running):
+        self.tree_button.setEnabled(not running and self.comparison is not None)
         for widget in (*self.path_inputs, self.start_button, self.verify, self.filter):
             widget.setEnabled(not running)
         self.cancel_button.setEnabled(running)
@@ -349,6 +361,7 @@ class FolderComparisonDialog(QDialog):
         if previous is not None:
             previous.close()
         self.stale = False
+        self.tree_button.setEnabled(True)
         self.filter_changed()
         for button in self.sync_buttons:
             button.setEnabled(True)

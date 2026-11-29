@@ -20,6 +20,8 @@ def file_mime(paths, *, cut=False, entries=None):
     )
     payload = {"token": uuid4().hex, "cut": cut, "entries": items}
     data = QMimeData()
+    if not items:
+        return data
     data.setUrls([QUrl.fromLocalFile(item["path"]) for item in items])
     data.setText("\n".join(item["path"] for item in items))
     data.setData(FILE_MIME, json.dumps(payload).encode("utf-8"))

@@ -6,7 +6,7 @@ import json
 import sqlite3
 import tempfile
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from snapshot_store import check_cancelled
@@ -174,6 +174,18 @@ class ResultTreeStore:
             raise ValueError("Invalid or excessively deep result path")
         normalized = "" if path == PurePosixPath(".") else path.as_posix()
         node_id = self.ensure(normalized)
+        if record.status == "match":
+            previous = self.database.execute(
+                "SELECT payload FROM nodes WHERE id=?", (node_id,)
+            ).fetchone()[0]
+            if previous:
+                previous = json.loads(previous)
+                after = dict(record.after)
+                after["match_count"] = previous["after"].get("match_count", 1) + 1
+                after["matches"] = (
+                    previous["after"].get("matches", []) + after.get("matches", [])
+                )[:64]
+                record = replace(record, after=after)
         self.database.execute(
             "UPDATE nodes SET status=?,payload=? WHERE id=?",
             (record.status, json.dumps(asdict(record), ensure_ascii=True), node_id),
@@ -215,11 +227,11 @@ class ResultTreeStore:
                 where += " AND instr(lower(path),lower(?))>0"
                 params.append(query)
             self.database.execute(
-                "WITH RECURSIVE matches(id,parent) AS (SELECT id,parent FROM nodes WHERE "
+                "WITH RECURSIVE matches(id,parent,weight) AS (SELECT id,parent,CASE WHEN status='match' THEN COALESCE(json_extract(payload,'$.after.match_count'),1) ELSE 1 END FROM nodes WHERE "
                 + where
                 + "), "
-                "ancestors(id,parent,origin) AS (SELECT id,parent,id FROM matches UNION ALL SELECT n.id,n.parent,a.origin FROM nodes n JOIN ancestors a ON n.id=a.parent) "
-                "INSERT INTO visible(id,parent,position,results) SELECT n.id,n.parent,row_number() OVER(PARTITION BY n.parent ORDER BY n.name,n.id)-1,a.amount FROM nodes n JOIN (SELECT id,COUNT(*) amount FROM ancestors GROUP BY id) a ON a.id=n.id",
+                "ancestors(id,parent,weight) AS (SELECT id,parent,weight FROM matches UNION ALL SELECT n.id,n.parent,a.weight FROM nodes n JOIN ancestors a ON n.id=a.parent) "
+                "INSERT INTO visible(id,parent,position,results) SELECT n.id,n.parent,row_number() OVER(PARTITION BY n.parent ORDER BY n.name,n.id)-1,a.amount FROM nodes n JOIN (SELECT id,SUM(weight) amount FROM ancestors GROUP BY id) a ON a.id=n.id",
                 params,
             )
             self.database.execute(

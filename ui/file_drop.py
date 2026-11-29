@@ -4,6 +4,7 @@ from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QAbstractItemView, QMenu
 
 from fs_ops import require_unchanged
+from fs_paths import is_link_stat
 from real.file_clipboard import read_file_mime
 from ui.i18n import tr
 from write_policy import policy, writes_allowed
@@ -49,6 +50,11 @@ class FileDropController(QObject):
                 event.accept()
             else:
                 event.ignore()
+                self.page.status_changed.emit(
+                    tr(
+                        "This drag source requires a source-owned move; use Cut and Paste."
+                    )
+                )
             return True
         self.drop_files(view, event)
         return True
@@ -61,7 +67,9 @@ class FileDropController(QObject):
         ):
             return None
         if modifiers & Qt.KeyboardModifier.ControlModifier:
-            return "copy"
+            return (
+                "copy" if event.possibleActions() & Qt.DropAction.CopyAction else None
+            )
         if modifiers & Qt.KeyboardModifier.ShiftModifier:
             return (
                 "move" if event.possibleActions() & Qt.DropAction.MoveAction else None
@@ -73,7 +81,31 @@ class FileDropController(QObject):
         menu.addSeparator()
         menu.addAction(tr("Cancel"))
         chosen = menu.exec(view.viewport().mapToGlobal(event.position().toPoint()))
-        return "copy" if chosen is copy else "move" if chosen is move else None
+        result = "copy" if chosen is copy else "move" if chosen is move else None
+        menu.deleteLater()
+        return result
+
+    def destination(self, view, index):
+        target = self.page._path_from_index(index)
+        if index.isValid() and target is None:
+            raise ValueError(
+                tr("This entry is a virtual result path, not a drop target")
+            )
+        if target is not None:
+            if target.is_dir():
+                if is_link_stat(target.lstat()):
+                    raise ValueError(tr("Linked folders cannot be used as drop targets"))
+                return target
+            return target.parent
+        if self.page.search_view_active:
+            raise ValueError(
+                tr("Choose a real destination folder before dropping files")
+            )
+        return (
+            self.page.current_directory
+            if view in (self.page.folder_view, self.page.folder_icons)
+            else self.page.model.root_path
+        )
 
     def drop_files(self, view, event):
         event.ignore()
@@ -87,12 +119,7 @@ class FileDropController(QObject):
                 for path, item in zip(paths, payload["entries"], strict=True):
                     require_unchanged(path, item["signature"])
             index = view.indexAt(event.position().toPoint())
-            target = self.page._path_from_index(index)
-            destination = (
-                target
-                if target is not None and target.is_dir() and not target.is_symlink()
-                else self.page.model.root_path
-            )
+            destination = self.destination(view, index)
             action = self.choose_action(view, event)
             if action is not None and self.commands.transfer(
                 paths, action, destination

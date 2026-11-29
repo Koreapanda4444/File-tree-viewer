@@ -10,6 +10,14 @@ from fs_ops import file_signature
 
 FILE_MIME = "application/x-file-tree-viewer-files"
 DROP_EFFECT = 'application/x-qt-windows-mime;value="Preferred DropEffect"'
+PATH_REFERENCE = "application/x-file-tree-viewer-path-reference"
+
+
+def path_reference_mime(paths):
+    data = QMimeData()
+    data.setText("\n".join(map(str, paths)))
+    data.setData(PATH_REFERENCE, b"1")
+    return data
 
 
 def file_mime(paths, *, cut=False, entries=None):
@@ -41,6 +49,8 @@ def file_mime(paths, *, cut=False, entries=None):
 def read_file_mime(data):
     if data is None:
         raise ValueError("The clipboard does not contain local files")
+    if data.hasFormat(PATH_REFERENCE):
+        raise ValueError("The clipboard contains path text only; use Copy to transfer files")
     urls = data.urls() if data.hasUrls() else []
     gnome_cut = False
     if not urls:

@@ -114,7 +114,7 @@ class TaskMonitor(QWidget):
             self.bar.setRange(0, 0)
         self.selected = selected
         cancelling = id(selected[3]) in self.cancelled
-        self.label.setText(("Cancelling: " if cancelling else "") + selected[2])
+        self.label.setText((tr("Cancelling: ") if cancelling else "") + tr(selected[2]))
         self.label.setToolTip(
             tr(
                 "{value0} active task(s); elapsed {value1:.0f}s",
@@ -125,7 +125,7 @@ class TaskMonitor(QWidget):
         self.cancel.setEnabled(
             not cancelling and callable(getattr(selected[4], "cancel", None))
         )
-        self.cancel.setText("Cancelling…" if cancelling else "Cancel Task")
+        self.cancel.setText(tr("Cancelling…" if cancelling else "Cancel Task"))
         self.show()
 
     def advance(self, page, message: str, completed: int, total: int):

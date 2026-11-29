@@ -137,7 +137,9 @@ class ExplorerLayout(QObject):
         )
         for widget, shown in zip(self.widgets, visible, strict=True):
             widget.setVisible(shown)
-        self.page.quick_access.setVisible(self.mode == "Explorer")
+        self.page.quick_access.setVisible(
+            self.mode == "Explorer" and not self.page.search_view_active
+        )
         for button in self.page.action_buttons:
             button.setVisible(self.mode != "Compact")
         self.page.compare_files_button.setVisible(self.mode == "Explorer")

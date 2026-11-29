@@ -22,6 +22,7 @@ from real.directory_index import DirectoryFilter, DirectoryIndexJob
 from real.file_clipboard import model_file_mime
 from real.icons import FileIconCache
 from ui.i18n import tr
+from write_policy import policy
 
 PAGE_SIZE = 256
 INVALID_INDEX = QModelIndex()
@@ -456,6 +457,8 @@ class FileTreeModel(QAbstractItemModel):
         return ["text/uri-list"]
 
     def supportedDragActions(self):
+        if policy.read_only:
+            return Qt.DropAction.CopyAction
         return Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
 
     def mimeData(self, indexes):

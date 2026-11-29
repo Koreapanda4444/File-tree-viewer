@@ -15,6 +15,7 @@ from result_tree import TreeRecord
 from snapshot_store import check_cancelled
 from ui.i18n import tr
 from ui.result_tree import ResultTreeModel
+from write_policy import policy
 
 
 def search_records(database_path, root, *, cancelled=None):
@@ -114,6 +115,8 @@ class SearchTreeModel(ResultTreeModel):
         return ["text/uri-list"]
 
     def supportedDragActions(self):
+        if policy.read_only:
+            return Qt.DropAction.CopyAction
         return Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
 
     def mimeData(self, indexes):

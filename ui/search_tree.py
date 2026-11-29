@@ -85,6 +85,8 @@ class SearchTreeController(QObject):
     def track(self, index, expanded):
         if isinstance(index.model(), SearchTreeModel):
             path = index.model().display_path_from_index(index)
+            if path is None:
+                return
             if expanded and len(self.expanded) < 512:
                 self.expanded.add(path)
             elif not expanded:

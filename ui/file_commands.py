@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QMenu
 
 from fs_ops import require_unchanged
 from fs_paths import normalized_path
-from real.file_clipboard import file_mime, read_file_mime
+from real.file_clipboard import file_mime, path_reference_mime, read_file_mime
 from ui.external_open import open_external
 from ui.i18n import tr
 from write_policy import policy, writes_allowed
@@ -294,7 +294,7 @@ class FileCommands(QObject):
             path = display_path(self.page.tree.currentIndex()) if display_path else None
             paths = [path] if path else []
         if paths:
-            QApplication.clipboard().setText("\n".join(str(path) for path in paths))
+            QApplication.clipboard().setMimeData(path_reference_mime(paths))
             self.page.status_changed.emit(
                 tr("Copied {value0:,} path(s)", value0=len(paths))
             )

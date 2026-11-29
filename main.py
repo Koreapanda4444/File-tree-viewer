@@ -79,7 +79,8 @@ def verify_exploration(app, window):
             dialogs.append(look)
             look.show()
             wait(
-                lambda current=look: current.session.thread is None, "Quick Look: " + name
+                lambda current=look: current.session.thread is None,
+                "Quick Look: " + name,
             )
             if look.session.result is None:
                 raise RuntimeError(look.status.text())
@@ -101,6 +102,7 @@ def verify_exploration(app, window):
         folder.reject()
         if folder.result.maximum_folder_depth < 1 or not folder.result.extensions:
             raise RuntimeError("Packaged subtree summary failed")
+        verify_final_features(app, window, root, wait, dialogs)
         page = window.real_page
         if not page.set_root(root):
             raise RuntimeError("Tree fixture root failed")
@@ -145,6 +147,102 @@ def verify_exploration(app, window):
         app.processEvents()
         sys.excepthook = original_hook
         temporary.cleanup()
+
+
+def verify_final_features(app, window, root, wait, dialogs):
+    from file_operations import FileConflictPolicy, FileOperationTask
+    from real.search_tree import SearchTreeModel
+    from snapshot import build_snapshot
+    from snapshot_compare import compare_snapshots
+    from ui.result_tree import ComparisonTreeDialog
+    from write_policy import ReadOnlyError
+
+    before = build_snapshot(root / "extracted")
+    after = comparison = None
+    try:
+        (root / "extracted/added.txt").write_text("comparison", encoding="utf-8")
+        after = build_snapshot(root / "extracted")
+        comparison = compare_snapshots(before, after, include_unchanged=True)
+        dialog = ComparisonTreeDialog(comparison, "snapshot", window)
+        dialogs.append(dialog)
+        dialog.show()
+        wait(lambda: dialog.thread is None, "comparison hierarchy")
+        row = (
+            dialog.store.database.execute(
+                "SELECT status FROM nodes WHERE path='added.txt'"
+            ).fetchone()
+            if dialog.store
+            else None
+        )
+        if row != ("created",):
+            raise RuntimeError("Packaged comparison tree failed")
+        dialog.reject()
+    finally:
+        if comparison is not None:
+            comparison.close()
+        if after is not None:
+            after.close()
+        before.close()
+    destination = root / "verification-copy"
+    destination.mkdir()
+    source = root / "text.txt"
+    target = destination / source.name
+    target.write_text("conflict", encoding="utf-8")
+    failed = FileOperationTask(
+        "copy",
+        sources=[source],
+        destination=destination,
+        conflict_policy=FileConflictPolicy.STOP,
+    )
+    changes, errors = failed.run()
+    if changes or not errors or not failed.outcomes[0].source_signature:
+        raise RuntimeError("Packaged retry evidence failed")
+    target.unlink()
+    progress = []
+    retry = FileOperationTask(
+        "copy",
+        sources=[source],
+        destination=destination,
+        retry_items=(failed.outcomes[0],),
+    )
+    changes, errors = retry.run(progress_details=progress.append)
+    if errors or len(changes) != 1 or progress[-1].bytes_done != source.stat().st_size:
+        raise RuntimeError("Packaged transfer progress/retry failed")
+    protected = root / "verification-read-only"
+    protected.mkdir()
+    if not window.set_read_only(True):
+        raise RuntimeError("Packaged read-only transition failed")
+    try:
+        try:
+            FileOperationTask("copy", sources=[source], destination=protected).run()
+        except ReadOnlyError:
+            pass
+        else:
+            raise RuntimeError("Packaged read-only transfer was not blocked")
+    finally:
+        window.set_read_only(False)
+    page = window.real_page
+    page.set_root(root)
+    page.search_tree.choice.setCurrentIndex(1)
+    page.search_input.setText("text")
+    page.start_search()
+    wait(
+        lambda: (
+            not page.search_is_running
+            and page.search_tree.thread is None
+            and isinstance(page.tree.model(), SearchTreeModel)
+        ),
+        "hierarchical search",
+    )
+    model = page.tree.model()
+    index = model.file_index(source)
+    if not index.isValid() or model.path_from_index(model.parent(index)) is not None:
+        raise RuntimeError("Packaged search hierarchy path safety failed")
+    page.tree.setCurrentIndex(model.parent(index))
+    if not page.has_virtual_selection or page.new_file_button.isEnabled():
+        raise RuntimeError("Packaged virtual-parent write guard failed")
+    page.clear_search()
+    app.processEvents()
 
 
 def main() -> int:

@@ -27,6 +27,7 @@ from search.matching import NameMatcher, SearchPatternError
 from search.options import SearchOptions
 from ui.i18n import tr
 from ui.tasks import CancellableWorker
+from write_policy import policy
 
 RESULT_BATCH_SIZE = 1_024
 PROGRESS_INTERVAL = 2_048
@@ -450,6 +451,8 @@ class SearchResultsModel(QAbstractItemModel):
         return ["text/uri-list"]
 
     def supportedDragActions(self):
+        if policy.read_only:
+            return Qt.DropAction.CopyAction
         return Qt.DropAction.CopyAction | Qt.DropAction.MoveAction
 
     def mimeData(self, indexes):

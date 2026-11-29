@@ -255,6 +255,71 @@ class IntegrationChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             read_file_mime(data)
 
+    def test_path_references_cannot_be_pasted_as_file_transfers(self):
+        from real.file_clipboard import path_reference_mime, read_file_mime
+
+        path = self.base / "copied-path.txt"
+        path.touch()
+        data = path_reference_mime([path])
+        self.assertEqual(data.text(), str(path))
+        self.assertFalse(data.hasUrls())
+        with self.assertRaisesRegex(ValueError, "path text only"):
+            read_file_mime(data)
+
+    def test_read_only_models_offer_only_copy_for_external_drags(self):
+        from PySide6.QtCore import Qt
+
+        from real.search_tree import SearchTreeModel
+        from write_policy import policy
+
+        source = SearchResultsModel()
+        self.addCleanup(source.close)
+        store = ResultTreeStore().build([])
+        self.addCleanup(store.close)
+        tree = SearchTreeModel(store, self.base, source)
+        models = (self.window.real_page.model, source, tree)
+        for enabled in (True, False):
+            policy.set_read_only(enabled)
+            for model in models:
+                actions = model.supportedDragActions()
+                self.assertTrue(actions & Qt.DropAction.CopyAction)
+                self.assertEqual(bool(actions & Qt.DropAction.MoveAction), not enabled)
+
+    def test_korean_new_interfaces_and_translation_format_fields(self):
+        import json
+        from string import Formatter
+
+        from file_operations import OperationProgress
+        from ui.i18n import set_language, tr
+        from ui.operation_results import OperationResultsModel
+        from ui.result_tree import localized_evidence
+
+        catalog = json.loads(
+            (Path(__file__).resolve().parents[1] / "ui/translations/ko.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        formatter = Formatter()
+        fields = lambda value: {
+            name for _, name, _, _ in formatter.parse(value) if name is not None
+        }
+        for source, translated in catalog.items():
+            self.assertEqual(fields(source), fields(translated), source)
+        set_language("ko")
+        self.addCleanup(lambda: set_language("en"))
+        self.assertNotEqual(tr("Tree comparison…"), "Tree comparison…")
+        evidence = "Matching metadata; contents not verified"
+        self.assertNotEqual(localized_evidence(evidence), evidence)
+        results = OperationResultsModel()
+        results.reset_operation("copy", 1)
+        results.progress = OperationProgress(
+            "copy", "/source", "/target", 1, 1, 7, 7, 7, 7, "Completed"
+        )
+        text = results.progress_text()
+        self.assertIn("/source", text)
+        self.assertNotIn("Source:", text)
+        self.assertNotIn("{source_path}", text)
+
     def test_external_cut_move_clears_only_consumed_clipboard_and_undoes(self):
         from PySide6.QtCore import QMimeData, QUrl
 
@@ -452,6 +517,7 @@ class IntegrationChecks(unittest.TestCase):
             )
         )
         model = page.tree.model()
+        self.assertTrue(page.quick_access.isHidden())
         page.tree.setCurrentIndex(model.file_index(paths[0]))
         wait_for(lambda: not page.preview_is_running)
         self.window.open_quick_look_from_pane(page)
@@ -492,6 +558,7 @@ class IntegrationChecks(unittest.TestCase):
         page.jump_to_item(str(paths[0]))
         wait_for(lambda: not page.search_view_active)
         wait_for(lambda: page.current_preview_path == paths[0])
+        self.assertFalse(page.quick_access.isHidden())
 
     def test_new_search_discards_running_old_projection_and_closes_cleanly(self):
         from real.search_tree import SearchTreeModel, search_records

@@ -280,7 +280,13 @@ class FileOperationTask:
             self._completed = position
             self._details("Reviewing results")
         self._completed = len(self.outcomes)
-        self._details("Operation stopped")
+        self._details(
+            "Cancelled"
+            if self._cancelled.is_set()
+            else "Completed with errors"
+            if errors
+            else "Completed"
+        )
         return changes, errors
 
     def _details(self, phase):

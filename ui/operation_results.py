@@ -31,6 +31,20 @@ from write_policy import policy
 INVALID_INDEX = QModelIndex()
 
 
+def localized_operation_message(message):
+    for prefix in (
+        "The drive or network location is unavailable. Reconnect it and refresh before retrying. ",
+        "The destination has insufficient free space. Partial output was preserved for review. ",
+        "The path is invalid or exceeds this system's path limit. Choose a shorter supported path. ",
+        "Access denied or file in use. Close applications using it and check permissions. ",
+        "Item is missing. Refresh the folder before retrying. ",
+        "A conflicting or changed item was preserved. Refresh before retrying. ",
+    ):
+        if message.startswith(prefix):
+            return tr(prefix) + message[len(prefix) :]
+    return tr(message)
+
+
 class OperationResultsModel(QAbstractTableModel):
     headers = ("Status", "Source", "Target", "Details")
 
@@ -155,7 +169,7 @@ class OperationResultsModel(QAbstractTableModel):
                 + (tr(" (conflict)") if item.failure_kind == "conflict" else ""),
                 str(item.source or ""),
                 str(item.target or ""),
-                item.message,
+                localized_operation_message(item.message),
             )[index.column()]
         return None
 
@@ -186,7 +200,7 @@ class OperationResultsDialog(QDialog):
         layout.addWidget(self.bar)
         note = PlainLabel(
             tr(
-                "Cancellation takes effect between selected items. Completed copies and moves can be undone. Failed partial copies are preserved; review their target paths."
+                "Cancellation is checked between copy chunks and items; a blocked system call may delay it. Completed copies and moves can be undone. Partial copies are preserved for review."
             )
         )
         note.setWordWrap(True)
@@ -199,7 +213,7 @@ class OperationResultsDialog(QDialog):
             ("All", "success", "failed", "skipped", "cancelled", "conflict"),
         )
         row.addWidget(self.filter)
-        self.cancel = QPushButton(tr("Cancel After Current Item"))
+        self.cancel = QPushButton(tr("Cancel"))
         self.cancel.clicked.connect(self.cancel_operation)
         row.addWidget(self.cancel)
         row.addStretch(1)

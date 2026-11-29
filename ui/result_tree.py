@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from fs_paths import checked_boundary
+from real.file_clipboard import path_reference_mime
 from result_tree import ResultTreeStore, comparison_records
 from snapshot import SnapshotCancelled
 from ui.file_views import HierarchyTree
@@ -42,6 +44,23 @@ STATES = (
     "conflict",
     "error",
 )
+
+
+def localized_evidence(value):
+    for prefix in (
+        "Stored metadata; file contents not hashed. ",
+        "Plan simulation; no files changed. ",
+        "Matching metadata; contents not verified",
+    ):
+        value = value.replace(prefix, tr(prefix))
+    for detail in (
+        "Path removed",
+        "Path added",
+        "Matching metadata",
+        "Unique matching filesystem identity and metadata; candidate only",
+    ):
+        value = value.replace(detail, tr(detail))
+    return value
 
 
 class ResultTreeModel(QAbstractItemModel):
@@ -94,7 +113,7 @@ class ResultTreeModel(QAbstractItemModel):
     def rowCount(self, parent=INVALID):
         return (
             0
-            if parent.column() > 0
+            if self.store.closed or parent.column() > 0
             else self.loaded.get(parent.internalId() if parent.isValid() else 0, 0)
         )
 
@@ -154,14 +173,22 @@ class ResultTreeModel(QAbstractItemModel):
                 record[3],
                 tr(record[4]),
                 f"{record[7]:,}",
-                payload["basis"]
+                localized_evidence(payload["basis"])
                 if payload
                 else tr("Ancestor path; comparison context only"),
             )[index.column()]
         if role == Qt.ItemDataRole.ToolTipRole:
-            return record[2] + ("\n" + payload["basis"] if payload else "")
+            return record[2] + (
+                "\n" + localized_evidence(payload["basis"]) if payload else ""
+            )
         if role == Qt.ItemDataRole.ForegroundRole and index.column() == 1:
-            return status_color(record[4])
+            return status_color(
+                "failed"
+                if record[4] == "deleted"
+                else "modified"
+                if record[4].endswith("_candidate")
+                else record[4]
+            )
         if role == Qt.ItemDataRole.FontRole and payload and record[4] != "unchanged":
             font = QFont()
             font.setBold(True)
@@ -352,6 +379,7 @@ class ComparisonTreeDialog(QDialog):
             self.tree.setColumnWidth(0, 330)
             self.tree.setColumnWidth(1, 150)
             self.tree.setColumnWidth(2, 130)
+            self.tree.header().setStretchLastSection(True)
             self.tree.selectionModel().currentChanged.connect(self.selected)
             self.tree.expand(model.index(0, 0))
             self.message.setText(
@@ -383,8 +411,8 @@ class ComparisonTreeDialog(QDialog):
     def copy_path(self):
         index = self.tree.currentIndex()
         if index.isValid():
-            QApplication.clipboard().setText(
-                self.tree.model().node(index.internalId())[2]
+            QApplication.clipboard().setMimeData(
+                path_reference_mime([self.tree.model().node(index.internalId())[2]])
             )
 
     def reveal_current(self):
@@ -396,7 +424,12 @@ class ComparisonTreeDialog(QDialog):
             self.source, "right_root", getattr(self.source, "after_root", None)
         )
         path = root / record[2] if root is not None else None
-        if path is None or not path.exists():
+        try:
+            if path is None:
+                raise ValueError("No current path")
+            checked_boundary(root, path, allow_leaf_link=False)
+            path.stat()
+        except (OSError, ValueError):
             self.message.setText(
                 tr("Current item is unavailable; comparison evidence is unchanged")
             )

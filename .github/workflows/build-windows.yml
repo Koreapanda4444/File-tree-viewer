@@ -22,6 +22,7 @@ jobs:
       - run: python -X faulthandler scripts/verify_enhancements.py -v
       - run: python -X faulthandler scripts/verify_exploration.py -v
       - run: python -X faulthandler scripts/verify_tree_navigation.py -v
+      - run: python -X faulthandler scripts/verify_final_enhancements.py -v
       - name: Build the existing portable application
         shell: cmd
         run: build_windows.bat

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import tempfile
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from snapshot_store import check_cancelled
 
@@ -168,7 +169,19 @@ class ResultTreeStore:
 
     def add(self, record):
         path = PurePosixPath(record.path)
-        if path.is_absolute() or ".." in path.parts or len(path.parts) > 256:
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or len(path.parts) > 256
+            or "\0" in record.path
+            or (
+                os.name == "nt"
+                and (
+                    PureWindowsPath(record.path).drive
+                    or ".." in PureWindowsPath(record.path).parts
+                )
+            )
+        ):
             raise ValueError("Invalid or excessively deep result path")
         normalized = "" if path == PurePosixPath(".") else path.as_posix()
         node_id = self.ensure(normalized)

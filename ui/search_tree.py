@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import sqlite3
 
-from PySide6.QtCore import QObject, QPersistentModelIndex, QTimer, Signal
+from PySide6.QtCore import (
+    QItemSelectionModel,
+    QObject,
+    QPersistentModelIndex,
+    QTimer,
+    Signal,
+)
 from PySide6.QtWidgets import QComboBox
 
 from real.search_tree import SearchTreeModel, search_records
@@ -184,19 +190,41 @@ class SearchTreeController(QObject):
             store.close()
         elif accepted:
             page.status_changed.emit(error)
-        if accepted and self.running_revision != self.revision:
+        if (
+            not page.close_requested
+            and self.enabled
+            and page.search_view_active
+            and (
+                self.running_revision != self.revision
+                or self.running_generation != self.generation
+            )
+        ):
             self.timer.start(0)
         if page.close_requested:
             page._emit_ready_to_close()
 
     def restore_selection(self):
         model = self.page.tree.model()
-        for path in self.selection[:32]:
-            index = model.file_index(path)
+        if isinstance(model, SearchTreeModel):
+            for path in list(self.expanded)[:64]:
+                index = model.index_for_path(path)
+                if index.isValid():
+                    self.page.tree.expand(index)
+        selection = self.page.tree.selectionModel()
+        for path in self.selection:
+            index = model.result_index(path)
             if index.isValid():
-                self.page.tree.setCurrentIndex(index)
-                self.page.preview_index = QPersistentModelIndex(index)
-                self.page.tree.scrollTo(index)
+                selection.select(
+                    index,
+                    QItemSelectionModel.SelectionFlag.Select
+                    | QItemSelectionModel.SelectionFlag.Rows,
+                )
+                if not selection.currentIndex().isValid():
+                    selection.setCurrentIndex(
+                        index, QItemSelectionModel.SelectionFlag.NoUpdate
+                    )
+                    self.page.preview_index = QPersistentModelIndex(index)
+                    self.page.tree.scrollTo(index)
 
     def stop(self):
         self.generation += 1

@@ -860,6 +860,14 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self.close)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        from ui.result_tree import ComparisonTreeDialog
+
+        for dialog in self.findChildren(ComparisonTreeDialog):
+            if dialog.isVisible() or dialog.thread is not None:
+                self.auxiliary_close_pending = True
+                dialog.reject()
+                event.ignore()
+                return
         for dialog in (
             self.recovery_history_dialog,
             self.history_dialog,

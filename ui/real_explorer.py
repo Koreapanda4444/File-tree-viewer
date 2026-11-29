@@ -324,6 +324,14 @@ class RealExplorerPage(ExplorerPage):
         return self.search_thread is not None
 
     @property
+    def search_tree_thread(self):
+        return self.search_tree.thread
+
+    @property
+    def search_tree_worker(self):
+        return self.search_tree.worker
+
+    @property
     def operation_is_running(self) -> bool:
         return self.operation_thread is not None
 

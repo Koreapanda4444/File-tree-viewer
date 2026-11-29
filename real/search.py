@@ -310,6 +310,13 @@ class SearchResultsModel(QAbstractItemModel):
         ).fetchone()
         return self.index(row[0], 0, self.index(1, 0)) if row else QModelIndex()
 
+    def result_index(self, path):
+        row = self._database.execute(
+            "SELECT category,position FROM results WHERE path=? ORDER BY category,position LIMIT 1",
+            (str(path),),
+        ).fetchone()
+        return self.index(row[1], 0, self.index(row[0], 0)) if row else QModelIndex()
+
     def file_neighbor(self, path, direction, current):
         index = (
             current if self.path_from_index(current) == path else self.file_index(path)

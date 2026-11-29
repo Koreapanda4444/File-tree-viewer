@@ -405,6 +405,154 @@ class IntegrationChecks(unittest.TestCase):
             (destination / source.name).read_text(encoding="utf-8"), "long"
         )
 
+    def test_search_tree_deduplicates_content_hits_and_bounds_details(self):
+        from real.search_tree import SearchTreeModel, search_records
+
+        source = SearchResultsModel()
+        self.addCleanup(source.close)
+        path = self.base / "src/file.txt"
+        source.append_results(
+            [
+                SearchResult(str(path), path.name, False, n + 1, 2, "hit")
+                for n in range(90)
+            ]
+        )
+        store = ResultTreeStore().build(search_records(source.database_path, self.base))
+        self.addCleanup(store.close)
+        model = SearchTreeModel(store, self.base, source)
+        index = model.file_index(path)
+        self.assertTrue(index.isValid())
+        self.assertEqual(model.payload(index)["match_count"], 90)
+        self.assertEqual(len(model.payload(index)["matches"]), 64)
+        self.assertEqual(store.node(1)[-1], 90)
+        self.assertIsNone(model.path_from_index(model.parent(index)))
+        self.assertFalse(model.mimeData([model.parent(index)]).hasUrls())
+
+    def test_search_tree_list_toggle_selection_preview_and_virtual_safety(self):
+        from PySide6.QtCore import QItemSelectionModel
+
+        from real.search_tree import SearchTreeModel
+        from ui.i18n import set_choice_text
+
+        root = self.base / "search"
+        (root / "nested").mkdir(parents=True)
+        paths = [root / "nested/file_a.txt", root / "nested/file_b.txt"]
+        for path in paths:
+            path.write_text(path.name, encoding="utf-8")
+        page = self.window.real_page
+        page.set_root(root)
+        set_choice_text(page.search_tree.choice, "Tree results")
+        page.search_input.setText("file_")
+        page.start_search()
+        wait_for(
+            lambda: (
+                not page.search_is_running
+                and page.search_tree.thread is None
+                and isinstance(page.tree.model(), SearchTreeModel)
+            )
+        )
+        model = page.tree.model()
+        page.tree.setCurrentIndex(model.file_index(paths[0]))
+        wait_for(lambda: not page.preview_is_running)
+        self.window.open_quick_look_from_pane(page)
+        dialog = self.window.quick_look_dialog
+        wait_for(lambda: dialog.session.thread is None)
+        self.assertEqual(dialog.path, paths[0])
+        dialog.reject()
+        wait_for(lambda: self.window.quick_look_dialog is None)
+        page.tree.selectionModel().select(
+            model.file_index(paths[1]),
+            QItemSelectionModel.SelectionFlag.Select
+            | QItemSelectionModel.SelectionFlag.Rows,
+        )
+        self.assertEqual(set(page.selected_paths()), set(paths))
+        set_choice_text(page.search_tree.choice, "List results")
+        self.assertIs(page.tree.model(), page.search_results)
+        self.assertEqual(set(page.selected_paths()), set(paths))
+        set_choice_text(page.search_tree.choice, "Tree results")
+        wait_for(
+            lambda: (
+                page.search_tree.thread is None
+                and isinstance(page.tree.model(), SearchTreeModel)
+            )
+        )
+        model = page.tree.model()
+        parent = model.parent(model.file_index(paths[0]))
+        page.tree.setCurrentIndex(parent)
+        self.assertTrue(page.has_virtual_selection)
+        self.assertFalse(page.mutations_available())
+        self.assertFalse(page.new_file_button.isEnabled())
+        with patch("ui.real_explorer.QInputDialog.getText") as request:
+            page.create_new_file()
+            request.assert_not_called()
+        page.file_commands.copy_paths()
+        self.assertEqual(APP.clipboard().text(), str(paths[0].parent))
+        self.assertTrue(paths[0].exists())
+        page.jump_to_item(str(paths[0]))
+        wait_for(lambda: not page.search_view_active)
+        wait_for(lambda: page.current_preview_path == paths[0])
+
+    def test_new_search_discards_running_old_projection_and_closes_cleanly(self):
+        from real.search_tree import SearchTreeModel, search_records
+        from ui.i18n import set_choice_text
+
+        page = self.window.real_page
+        first, second = self.base / "first", self.base / "second"
+        first.mkdir()
+        second.mkdir()
+        (first / "file_old.txt").touch()
+        latest = second / "file_latest.txt"
+        latest.touch()
+        started = threading.Event()
+
+        def delayed(database_path, root, *, cancelled):
+            started.set()
+            cancelled.wait(0.1)
+            yield from search_records(database_path, root, cancelled=cancelled)
+
+        with patch("ui.search_tree.search_records", side_effect=delayed):
+            page.set_root(first)
+            page.search_input.setText("file_")
+            set_choice_text(page.search_tree.choice, "Tree results")
+            page.start_search()
+            wait_for(started.is_set)
+            wait_for(lambda: not page.search_is_running)
+            page.clear_search()
+            page.set_root(second)
+            page.search_input.setText("file_")
+            page.start_search()
+            wait_for(
+                lambda: (
+                    not page.search_is_running
+                    and page.search_tree.thread is None
+                    and isinstance(page.tree.model(), SearchTreeModel)
+                    and page.tree.model().file_index(latest).isValid()
+                )
+            )
+            self.assertEqual(page.tree.model().root, second)
+            self.assertEqual(page.search_results.total_count, 1)
+            page.search_tree.updated(final=True)
+            page.search_tree.request()
+            self.window.close()
+            wait_for(lambda: not self.window.isVisible())
+            self.assertIsNone(page.search_tree.thread)
+
+    def test_main_window_waits_for_comparison_projection_shutdown(self):
+        from ui.result_tree import ComparisonTreeDialog
+
+        root = self.base / "comparison_close"
+        root.mkdir()
+        (root / "file.txt").touch()
+        before = build_snapshot(root)
+        self.addCleanup(before.close)
+        source = compare_snapshots(before, before, include_unchanged=True)
+        self.addCleanup(source.close)
+        dialog = ComparisonTreeDialog(source, "snapshot", self.window)
+        dialog.show()
+        self.window.close()
+        wait_for(lambda: not self.window.isVisible() and dialog.thread is None)
+        self.assertIsNone(dialog.store)
+
 
 if __name__ == "__main__":
     unittest.main()

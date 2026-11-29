@@ -195,6 +195,8 @@ class ComparisonTreeWorker(CancellableWorker):
 
 
 class ComparisonTreeDialog(QDialog):
+    ready_to_close = Signal()
+
     def __init__(self, source, kind, parent=None):
         super().__init__(parent)
         self.source, self.kind = source, kind
@@ -263,6 +265,11 @@ class ComparisonTreeDialog(QDialog):
         self.status.currentIndexChanged.connect(lambda *_: self.timer.start())
         self.changed.toggled.connect(lambda *_: self.timer.start())
         self.start()
+        owner = self.parentWidget()
+        while owner is not None and not hasattr(owner, "finish_auxiliary_close"):
+            owner = owner.parentWidget()
+        if owner is not None:
+            self.ready_to_close.connect(owner.finish_auxiliary_close)
 
     def start(self):
         if self.closing or self.thread is not None:
@@ -387,6 +394,7 @@ class ComparisonTreeDialog(QDialog):
             self.store.close()
             self.store = None
         super().done(result)
+        self.ready_to_close.emit()
 
     def closeEvent(self, event):
         if self.thread is not None:

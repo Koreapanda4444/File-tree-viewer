@@ -118,12 +118,19 @@ class SearchTreeModel(ResultTreeModel):
         return model_file_mime(self, indexes)
 
     def file_index(self, path):
+        return self.index_for_path(path, matched=True)
+
+    result_index = file_index
+
+    def index_for_path(self, path, *, matched=False):
         try:
             relative = Path(path).relative_to(self.root).as_posix()
         except ValueError:
             return QModelIndex()
         row = self.store.database.execute(
-            "SELECT id FROM nodes WHERE path=? AND status='match'", (relative,)
+            "SELECT id FROM nodes WHERE path=?"
+            + (" AND status='match'" if matched else ""),
+            (relative,),
         ).fetchone()
         if not row:
             return QModelIndex()

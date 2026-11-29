@@ -65,6 +65,7 @@ class TaskMonitor(QWidget):
                     (
                         ("operation", "File operation"),
                         ("search", "Search"),
+                        ("search_tree", "Search tree"),
                         ("search_export", "Search export"),
                         ("preview", "Preview"),
                     ),

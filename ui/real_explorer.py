@@ -1620,6 +1620,7 @@ class RealExplorerPage(ExplorerPage):
         self.operation_results_button.setEnabled(True)
         worker.items_ready.connect(self.receive_operation_items)
         worker.progress.connect(self.show_operation_progress)
+        worker.progress_details.connect(self.show_operation_details)
         worker.finished.connect(self.finish_file_operation)
         thread = prepare_worker_thread(
             self, worker, on_finished=self.operation_thread_finished
@@ -1661,6 +1662,15 @@ class RealExplorerPage(ExplorerPage):
         dialog = OperationResultsDialog(self)
         dialog.exec()
         dialog.deleteLater()
+
+    def show_operation_details(self, value):
+        self.operation_results.progress = value
+        done, total = (
+            (value.bytes_done, value.bytes_total)
+            if value.bytes_total is not None
+            else (value.completed, value.total)
+        )
+        self.task_progress.emit(self.operation_results.progress_text(), done, total)
 
     def receive_operation_items(self, items):
         self.operation_results.append_items(items)

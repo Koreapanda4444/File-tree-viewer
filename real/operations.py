@@ -23,6 +23,7 @@ class FileOperationWorker(QObject):
     progress = Signal(str, int, int, str)
     finished = Signal(str, object, object)
     items_ready = Signal(object)
+    progress_details = Signal(object)
 
     def __init__(self, action: str, **kwargs) -> None:
         super().__init__()
@@ -38,6 +39,14 @@ class FileOperationWorker(QObject):
     def run(self) -> None:
         batch = []
         last_emit = time.monotonic()
+        last_detail = 0
+
+        def detail(value):
+            nonlocal last_detail
+            now = time.monotonic()
+            if now - last_detail >= 0.1 or value.completed == value.total:
+                last_detail = now
+                self.progress_details.emit(value)
 
         def item_finished(item):
             nonlocal last_emit
@@ -52,7 +61,9 @@ class FileOperationWorker(QObject):
                 self.action, cancelled=self._cancelled, **self.options
             )
             changes, errors = self.task.run(
-                progress=self.progress.emit, item_finished=item_finished
+                progress=self.progress.emit,
+                item_finished=item_finished,
+                progress_details=detail,
             )
         except (OSError, RuntimeError, ValueError) as error:
             changes, errors = [], [str(error)]

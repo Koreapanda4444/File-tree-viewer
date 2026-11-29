@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import threading
 from dataclasses import dataclass
 from enum import Enum
@@ -51,6 +52,20 @@ class OperationItem:
     source: Path | None
     target: Path | None
     message: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class OperationProgress:
+    action: str
+    source: Path | None
+    target: Path | None
+    completed: int
+    total: int
+    bytes_done: int
+    bytes_total: int | None
+    current_bytes: int
+    current_total: int | None
+    phase: str
 
 
 @mutating
@@ -140,7 +155,7 @@ class FileOperationTask:
 
     @mutating
     def run(
-        self, *, progress=None, item_finished=None
+        self, *, progress=None, item_finished=None, progress_details=None
     ) -> tuple[list[FileChange], list[str]]:
         changes: list[FileChange] = []
         errors: list[str] = []
@@ -164,6 +179,22 @@ class FileOperationTask:
                 item_finished(result)
 
         total = len(items)
+        self._progress_details = progress_details
+        self._bytes_done = self._current_bytes = self._completed = 0
+        self._current_key = None
+        self._current_total = None
+        self._current_source = self._detail_target = None
+        self._total = total
+        signatures = list(self._expected_sources.values())
+        self._bytes_total = (
+            sum(v["st_size"] for v in signatures)
+            if self.action == "copy"
+            and signatures
+            and all(
+                isinstance(v, dict) and stat.S_ISREG(v["st_mode"]) for v in signatures
+            )
+            else None
+        )
         for position, item in enumerate(items, start=1):
             if self._cancelled.is_set():
                 errors.append(
@@ -174,6 +205,11 @@ class FileOperationTask:
                 break
             name = self._item_name(item)
             self.current_target = self._item_paths(item)[1]
+            self._current_source = self._item_paths(item)[0]
+            self._detail_target = self.current_target
+            self._current_bytes = 0
+            self._current_total = None
+            self._details("Preparing")
             if progress is not None:
                 progress(self.action, position, total, name)
             try:
@@ -196,7 +232,38 @@ class FileOperationTask:
             else:
                 changes.append(change)
                 report("success", item)
+            self._completed = position
+            self._details("Reviewing results")
+        self._completed = len(self.outcomes)
+        self._details("Operation stopped")
         return changes, errors
+
+    def _details(self, phase):
+        if self._progress_details:
+            self._progress_details(
+                OperationProgress(
+                    self.action,
+                    self._current_source,
+                    self._detail_target,
+                    self._completed,
+                    self._total,
+                    self._bytes_done,
+                    self._bytes_total,
+                    self._current_bytes,
+                    self._current_total,
+                    phase,
+                )
+            )
+
+    def _copy_progress(self, source, target, done, total):
+        key = source, target
+        if key != self._current_key:
+            self._current_key, self._current_bytes = key, 0
+        self._bytes_done += max(0, done - self._current_bytes)
+        self._current_bytes, self._current_total = done, total
+        self._current_source = source
+        self._detail_target = target
+        self._details("Copying bytes" if done < total else "Verifying copy")
 
     def _item_paths(self, item):
         if isinstance(item, Path):
@@ -240,7 +307,9 @@ class FileOperationTask:
     def _copy(self, source: Path) -> FileChange:
         destination = self._checked_destination(source, moving=False)
         target = self._transfer_target(destination, source)
-        copy_exclusive(source, target, cancelled=self._cancelled)
+        copy_exclusive(
+            source, target, cancelled=self._cancelled, progress=self._copy_progress
+        )
         return record_change(source, target)
 
     def _move(self, source: Path) -> FileChange:
@@ -248,7 +317,9 @@ class FileOperationTask:
         target = self._transfer_target(destination, source)
         if target.exists() or target.is_symlink():
             raise FileExistsError(target)
-        move_no_replace(source, target, cancelled=self._cancelled)
+        move_no_replace(
+            source, target, cancelled=self._cancelled, progress=self._copy_progress
+        )
         return record_change(source, target)
 
     def _checked_destination(self, source: Path, *, moving: bool) -> Path:

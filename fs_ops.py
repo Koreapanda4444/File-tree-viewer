@@ -37,7 +37,9 @@ def create_exclusive(target: Path, *, directory: bool) -> None:
             pass
 
 
-def copy_exclusive(source: Path, target: Path, *, cancelled=None) -> None:
+def copy_exclusive(
+    source: Path, target: Path, *, cancelled=None, progress=None
+) -> None:
     check_operation_cancelled(cancelled)
     checked_boundary(source.parent, source)
     checked_boundary(target.parent, target, allow_leaf_link=False)
@@ -64,7 +66,12 @@ def copy_exclusive(source: Path, target: Path, *, cancelled=None) -> None:
                 return ()
 
             def copy_file(source, destination):
-                copy_exclusive(Path(source), Path(destination), cancelled=cancelled)
+                copy_exclusive(
+                    Path(source),
+                    Path(destination),
+                    cancelled=cancelled,
+                    progress=progress,
+                )
                 return destination
 
             shutil.copytree(
@@ -89,12 +96,18 @@ def copy_exclusive(source: Path, target: Path, *, cancelled=None) -> None:
                     expected["st_ino"],
                 ):
                     raise FileExistsError("Source replaced while opening")
+                copied = 0
+                if progress:
+                    progress(source, target, copied, opened.st_size)
                 while True:
                     check_operation_cancelled(cancelled)
                     block = reader.read(1_024 * 1_024)
                     if not block:
                         break
                     writer.write(block)
+                    copied += len(block)
+                    if progress:
+                        progress(source, target, copied, opened.st_size)
             require_unchanged(source, expected)
             shutil.copystat(source, target, follow_symlinks=False)
         except (OSError, RuntimeError, ValueError, shutil.Error) as error:
@@ -108,7 +121,12 @@ def copy_exclusive(source: Path, target: Path, *, cancelled=None) -> None:
 
 
 def move_no_replace(
-    source: Path, target: Path, *, allow_cross_device: bool = True, cancelled=None
+    source: Path,
+    target: Path,
+    *,
+    allow_cross_device: bool = True,
+    cancelled=None,
+    progress=None,
 ) -> None:
     check_operation_cancelled(cancelled)
     checked_boundary(source.parent, source)
@@ -149,7 +167,7 @@ def move_no_replace(
     except OSError as error:
         if error.errno != errno.EXDEV or not allow_cross_device:
             raise
-        copy_exclusive(source, target, cancelled=cancelled)
+        copy_exclusive(source, target, cancelled=cancelled, progress=progress)
         require_unchanged(source, expected)
         check_operation_cancelled(cancelled)
         try:

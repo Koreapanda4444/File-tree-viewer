@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QProgressBar,
     QPushButton,
     QTableView,
     QVBoxLayout,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ui.i18n import add_choices, choice_text, tr
 from ui.widgets import PlainLabel
+from virtual.storage import format_size
 
 INVALID_INDEX = QModelIndex()
 
@@ -38,6 +40,7 @@ class OperationResultsModel(QAbstractTableModel):
         self.total = 0
         self.started = time.monotonic()
         self.elapsed = None
+        self.progress = None
 
     def reset_operation(self, action, total):
         self.beginResetModel()
@@ -45,6 +48,7 @@ class OperationResultsModel(QAbstractTableModel):
         self.counts.clear()
         self.action, self.total = action, total
         self.started, self.elapsed = time.monotonic(), None
+        self.progress = None
         self.endResetModel()
 
     def append_items(self, items):
@@ -76,6 +80,44 @@ class OperationResultsModel(QAbstractTableModel):
             total=self.total,
             counts=counts,
             elapsed=elapsed,
+        )
+
+    def progress_text(self):
+        value = self.progress
+        if value is None:
+            return tr("Waiting for operation measurements")
+        duration = max(0.001, time.monotonic() - self.started)
+        rate = value.bytes_done / duration
+        total = (
+            format_size(value.bytes_total)
+            if value.bytes_total is not None
+            else tr("total unknown")
+        )
+        estimated = (
+            tr(
+                "Estimated remaining: {seconds:.0f}s",
+                seconds=max(0, value.bytes_total - value.bytes_done) / rate,
+            )
+            if value.bytes_total is not None
+            and rate > 0
+            and value.phase == "Copying bytes"
+            else tr("Remaining time unavailable")
+        )
+        return tr(
+            "{phase}\nSource: {source_path}\nTarget: {target_path}\nItems: {done:,}/{total_items:,} · Copied bytes: {bytes} / {total_bytes}\nCurrent file: {current} / {current_total} · {speed}/s · {eta}",
+            phase=tr(value.phase),
+            source_path=value.source or "—",
+            target_path=value.target or "—",
+            done=value.completed,
+            total_items=value.total,
+            bytes=format_size(value.bytes_done),
+            total_bytes=total,
+            current=format_size(value.current_bytes),
+            current_total=format_size(value.current_total)
+            if value.current_total is not None
+            else tr("unknown"),
+            speed=format_size(int(rate)),
+            eta=estimated,
         )
 
     def rowCount(self, parent=INVALID_INDEX):
@@ -119,6 +161,11 @@ class OperationResultsDialog(QDialog):
         self.summary = PlainLabel()
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
+        self.progress = PlainLabel()
+        self.progress.setWordWrap(True)
+        layout.addWidget(self.progress)
+        self.bar = QProgressBar()
+        layout.addWidget(self.bar)
         note = PlainLabel(
             tr(
                 "Cancellation takes effect between selected items. Completed copies and moves can be undone. Failed partial copies are preserved; review their target paths."
@@ -164,6 +211,18 @@ class OperationResultsDialog(QDialog):
 
     def refresh(self):
         self.summary.setText(self.page.operation_results.summary())
+        self.progress.setText(self.page.operation_results.progress_text())
+        value = self.page.operation_results.progress
+        done, total = (
+            (value.bytes_done, value.bytes_total)
+            if value and value.bytes_total is not None
+            else (value.completed, value.total)
+            if value
+            else (0, 0)
+        )
+        self.bar.setRange(0, 1000 if total else 0)
+        if total:
+            self.bar.setValue(min(1000, int(done / total * 1000)))
         self.cancel.setEnabled(self.page.operation_is_running and not self.cancelling)
 
     def cancel_operation(self):

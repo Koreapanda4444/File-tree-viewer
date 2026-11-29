@@ -1,0 +1,26 @@
+{
+  "environment": {
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "qt": "6.12.0",
+    "cpus": 9,
+    "storage": "fresh temporary files, warm OS cache; offscreen Qt"
+  },
+  "input": {
+    "entries": 100000,
+    "wide": 10000,
+    "repeats": 3
+  },
+  "milliseconds": {
+    "directory_cached_sort": 65.545,
+    "directory_initial_median": 97.582,
+    "directory_ui_heartbeat_max_gap": 42.515,
+    "search_result_insert": 853.227,
+    "search_200_path_lookups": 522.993,
+    "search_result_clear": 2.462,
+    "snapshot_scan": 546.337,
+    "snapshot_self_compare": 4807.236,
+    "comparison_last_page": 9.174
+  },
+  "process_peak_rss_mib": 91.3515625
+}

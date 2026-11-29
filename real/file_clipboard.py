@@ -21,6 +21,7 @@ def file_mime(paths, *, cut=False, entries=None):
     payload = {"token": uuid4().hex, "cut": cut, "entries": items}
     data = QMimeData()
     data.setUrls([QUrl.fromLocalFile(item["path"]) for item in items])
+    data.setText("\n".join(item["path"] for item in items))
     data.setData(FILE_MIME, json.dumps(payload).encode("utf-8"))
     data.setData(DROP_EFFECT, (2 if cut else 1).to_bytes(4, "little"))
     data.setData("application/x-kde-cutselection", b"1" if cut else b"0")
@@ -36,13 +37,40 @@ def file_mime(paths, *, cut=False, entries=None):
 
 
 def read_file_mime(data):
-    if data is None or not data.hasUrls():
+    if data is None:
         raise ValueError("The clipboard does not contain local files")
-    urls = data.urls()
+    urls = data.urls() if data.hasUrls() else []
+    gnome_cut = False
+    if not urls:
+        gnome = bytes(data.data("x-special/gnome-copied-files"))
+        if gnome:
+            if len(gnome) > 8 * 1024**2:
+                raise ValueError("Clipboard file information exceeds the limit")
+            try:
+                lines = gnome.decode("utf-8").splitlines()
+            except UnicodeError as error:
+                raise ValueError("Invalid clipboard file URLs") from error
+            if not lines or lines[0] not in ("copy", "cut"):
+                raise ValueError("Invalid clipboard operation")
+            gnome_cut = lines[0] == "cut"
+            urls = [QUrl(line) for line in lines[1:]]
+        elif data.hasText():
+            text = data.text()
+            if len(text) > 8 * 1024**2:
+                raise ValueError("Clipboard paths exceed the limit")
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            paths = [
+                line[1:-1] if line.startswith('"') and line.endswith('"') else line
+                for line in lines
+            ]
+            urls = [QUrl.fromLocalFile(path) for path in paths]
     if not urls or len(urls) > 100000 or any(not url.isLocalFile() for url in urls):
         raise ValueError("Only local file URLs can be pasted")
     paths = [Path(url.toLocalFile()) for url in urls]
-    if any(not path.is_absolute() for path in paths):
+    if any(
+        not path.is_absolute() or "\0" in str(path) or len(str(path)) > 32768
+        for path in paths
+    ):
         raise ValueError("Clipboard paths must be absolute")
     raw = bytes(data.data(FILE_MIME))
     payload = None
@@ -64,7 +92,7 @@ def read_file_mime(data):
                 if (
                     not isinstance(item["signature"], dict)
                     or not item["signature"]
-                    or any(not isinstance(v, int) for v in item["signature"].values())
+                    or any(type(v) is not int for v in item["signature"].values())
                 ):
                     raise ValueError("Invalid clipboard file identity")
         except (KeyError, TypeError, UnicodeError, json.JSONDecodeError) as error:
@@ -74,8 +102,9 @@ def read_file_mime(data):
         payload["cut"]
         if payload
         else (
-            int.from_bytes(effect[:4], "little") == 2
+            (len(effect) == 4 and int.from_bytes(effect, "little") == 2)
             or bytes(data.data("application/x-kde-cutselection")) == b"1"
+            or gnome_cut
         )
     )
     return paths, cut, payload

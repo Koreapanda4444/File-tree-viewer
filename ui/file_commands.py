@@ -122,9 +122,17 @@ class FileCommands(QObject):
             return
         target = destination or self.page.current_directory
         token = payload["token"] if payload and cut else None
-        self.transfer(paths, "move" if cut else "copy", target, cut_token=token)
+        self.transfer(
+            paths,
+            "move" if cut else "copy",
+            target,
+            cut_token=token,
+            external_cut=tuple(map(str, paths)) if cut and payload is None else None,
+        )
 
-    def transfer(self, paths, action, destination, *, cut_token=None):
+    def transfer(
+        self, paths, action, destination, *, cut_token=None, external_cut=None
+    ):
         page = self.page
         if not writes_allowed(page):
             return False
@@ -146,19 +154,40 @@ class FileCommands(QObject):
         if not page._confirm_editor_transition():
             return False
         self.pending_cut_token = cut_token
-        return page._start_file_operation(
+        self.pending_external_cut = external_cut
+        started = page._start_file_operation(
             action, sources=paths, destination=destination
         )
+        if not started:
+            self.pending_cut_token = self.pending_external_cut = None
+        return started
 
     def completed(self, action, changes):
         token, self.pending_cut_token = self.pending_cut_token, None
-        if action != "move" or not token or not changes:
+        external = getattr(self, "pending_external_cut", None)
+        self.pending_external_cut = None
+        if action != "move" or not (token or external) or not changes:
             return
         try:
             _paths, cut, payload = read_file_mime(QApplication.clipboard().mimeData())
         except ValueError:
             return
-        if not cut or payload is None or payload["token"] != token:
+        if not cut:
+            return
+        if external:
+            if payload is not None or tuple(map(str, _paths)) != external:
+                return
+            moved = {normalized_path(c.source) for c in changes if c.source}
+            remaining = [path for path in _paths if normalized_path(path) not in moved]
+            if remaining:
+                try:
+                    QApplication.clipboard().setMimeData(file_mime(remaining, cut=True))
+                except OSError:
+                    return
+            else:
+                QApplication.clipboard().clear()
+            return
+        if payload is None or payload["token"] != token:
             return
         moved = {
             normalized_path(change.source)

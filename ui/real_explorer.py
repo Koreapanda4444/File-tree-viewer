@@ -13,10 +13,9 @@ from PySide6.QtCore import (
     Qt,
     QThread,
     QTimer,
-    QUrl,
     Signal,
 )
-from PySide6.QtGui import QAction, QDesktopServices
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -58,6 +57,7 @@ from ui.directory_filter import DirectoryFilterBar
 from ui.explorer_base import ExplorerPage
 from ui.explorer_layout import ExplorerLayout
 from ui.explorer_state import ExplorerState
+from ui.external_open import open_external
 from ui.feedback import show_error
 from ui.file_commands import FileCommands
 from ui.file_compare import FileComparisonDialog
@@ -1148,11 +1148,7 @@ class RealExplorerPage(ExplorerPage):
         self._request_preview(path)
 
     def open_current_external(self) -> None:
-        path = self.current_preview_path
-        if path is None:
-            return
-        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            QMessageBox.warning(self, tr("Cannot open item"), str(path))
+        open_external(self.current_preview_path, self)
 
     def _confirm_editor_transition(self) -> bool:
         if not self.preview.document().isModified():

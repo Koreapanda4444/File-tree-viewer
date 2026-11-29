@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -16,6 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from real.preview import localized_preview_text
+from ui.external_open import open_external
 from ui.i18n import tr
 from ui.image_preview import ImagePreview
 from ui.preview_session import PreviewSession
@@ -143,7 +143,7 @@ class QuickLookDialog(QDialog):
     def open_external(self):
         self.session.check_source()
         if self.session.result is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.path)))
+            open_external(self.path, self)
 
     def eventFilter(self, watched, event):
         if (

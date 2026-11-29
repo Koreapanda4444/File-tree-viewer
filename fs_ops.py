@@ -186,6 +186,17 @@ def require_unchanged(path: Path, expected: dict[str, int]) -> None:
 
 
 def operation_error(error: BaseException) -> str:
+    code = getattr(error, "winerror", None)
+    if code in {21, 53, 64, 67, 1117} or getattr(error, "errno", None) in {
+        errno.ENODEV,
+        errno.ENETUNREACH,
+        errno.EIO,
+    }:
+        return f"The drive or network location is unavailable. Reconnect it and refresh before retrying. {error}"
+    if code in {112} or getattr(error, "errno", None) == errno.ENOSPC:
+        return f"The destination has insufficient free space. Partial output was preserved for review. {error}"
+    if code in {123, 206} or getattr(error, "errno", None) == errno.ENAMETOOLONG:
+        return f"The path is invalid or exceeds this system's path limit. Choose a shorter supported path. {error}"
     if isinstance(error, PermissionError) or getattr(error, "winerror", None) in {
         5,
         32,

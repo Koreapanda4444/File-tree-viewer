@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QMenu
 from fs_ops import require_unchanged
 from fs_paths import normalized_path
 from real.file_clipboard import file_mime, read_file_mime
+from ui.external_open import open_external
 from ui.i18n import tr
 from write_policy import policy, writes_allowed
 
@@ -243,6 +244,16 @@ class FileCommands(QObject):
                 tr("Copied {value0:,} path(s)", value0=len(paths))
             )
 
+    def open_with(self):
+        paths = self.page.selected_paths()
+        if (
+            len(paths) == 1
+            and not self.page.operation_is_running
+            and not self.page.search_is_running
+            and self.page._confirm_editor_transition()
+        ):
+            open_external(paths[0], self.page, choose_program=True)
+
     def inspect_selected(self):
         paths = self.page.selected_paths()
         if len(paths) == 1:
@@ -280,6 +291,11 @@ class FileCommands(QObject):
             return action
 
         add("Open", self.open_selected, ready and len(paths) == 1)
+        add(
+            "Open With…",
+            self.open_with,
+            not busy and len(paths) == 1 and paths[0].is_file(),
+        )
         add(
             "Quick Look",
             page.quick_look_requested.emit,

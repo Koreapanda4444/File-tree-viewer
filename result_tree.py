@@ -75,12 +75,9 @@ def comparison_records(source, kind):
                     str(change.target),
                 )
         return
-    offset = 0
-    while True:
-        page = source.page(offset=offset, limit=512)
-        if not page:
-            return
-        for entry in page:
+    iterator = source.iter_entries() if kind == "folder" else source.iter_changes()
+    try:
+        for entry in iterator:
             if kind == "folder":
                 status = {
                     "same": "unchanged",
@@ -125,7 +122,8 @@ def comparison_records(source, kind):
                         entry.source,
                         entry.target,
                     )
-        offset += len(page)
+    finally:
+        iterator.close()
 
 
 class ResultTreeStore:

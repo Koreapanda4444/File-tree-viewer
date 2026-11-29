@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QModelIndex, QObject, Qt, QTimer
+from PySide6.QtCore import (
+    QEvent,
+    QItemSelection,
+    QItemSelectionModel,
+    QModelIndex,
+    QObject,
+    QPersistentModelIndex,
+    Qt,
+    QTimer,
+)
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QMenu
 
@@ -21,6 +30,7 @@ class FileCommands(QObject):
         self.has_files = False
         self.disposed = False
         self.selection_timer = QTimer(self)
+        self.selection_view = None
         self.selection_timer.setInterval(5)
         self.selection_timer.timeout.connect(self.continue_select_all)
         page.model.modelAboutToBeReset.connect(self.stop)
@@ -57,6 +67,29 @@ class FileCommands(QObject):
             )
 
     def eventFilter(self, watched, event):
+        if self.selection_timer.isActive() and (
+            event.type() == QEvent.Type.MouseButtonPress
+            or (
+                event.type() == QEvent.Type.KeyPress
+                and event.key()
+                in (
+                    Qt.Key.Key_Escape,
+                    Qt.Key.Key_Up,
+                    Qt.Key.Key_Down,
+                    Qt.Key.Key_Left,
+                    Qt.Key.Key_Right,
+                )
+            )
+        ):
+            self.stop()
+            self.page.status_changed.emit(
+                tr("Selection cancelled; selected items are preserved")
+            )
+            if (
+                event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape
+            ):
+                return True
         if (
             event.type() == QEvent.Type.KeyPress
             and event.key() == Qt.Key.Key_Space
@@ -415,6 +448,7 @@ class FileCommands(QObject):
             and not page.search_is_running
             and not page.close_requested
             and not page.has_virtual_selection
+            and not self.selection_timer.isActive()
         )
         selected = page._operable_selected_paths()
         states = {
@@ -451,19 +485,24 @@ class FileCommands(QObject):
         self.page.tree_navigation.cancel()
         self.page.file_revealer.stop()
         self.page.explorer_state.stop()
-        if self.page.search_view_active:
-            self.page.tree.selectAll()
-            return
+        self.stop()
         if self.page.model.root_path is not None:
             self.page.status_changed.emit(
                 tr("Loading the current folder before selecting all items…")
             )
             self.selection_timer.start()
+            self.page.update_action_buttons()
 
     def continue_select_all(self):
         page = self.page
-        if page.close_requested or page.operation_is_running or page.search_view_active:
+        if page.close_requested or page.operation_is_running:
             self.stop()
+            return
+        if self.selection_view is not None:
+            self.select_batch()
+            return
+        if page.search_view_active:
+            self.begin_selection(page.tree)
             return
         root = (
             page.model.index_for_path(page.current_directory)
@@ -476,17 +515,75 @@ class FileCommands(QObject):
         elif page.model.canFetchMore(root):
             page.model.fetchMore(root)
         elif not node.fetch_pending:
-            self.stop()
             if page.explorer_layout.widgets[1].isHidden():
-                page.tree.selectAll()
+                self.begin_selection(page.tree)
             else:
-                page.folder_panel.active_view.selectAll()
-            page.status_changed.emit(
-                tr("Selected {value0:,} item(s)", value0=len(page.selected_paths()))
+                self.begin_selection(page.folder_panel.active_view)
+
+    def begin_selection(self, view):
+        self.selection_view = view
+        self.selection_model = view.model()
+        self.selection_parent = QPersistentModelIndex(view.rootIndex())
+        self.selection_row = 0
+        self.selection_cursor = QPersistentModelIndex(
+            self.selection_model.index(0, 0, view.rootIndex())
+        )
+        view.selectionModel().clearSelection()
+        self.select_batch()
+
+    def select_batch(self):
+        view, model = self.selection_view, self.selection_model
+        if view.model() is not model:
+            self.stop()
+            return
+        batch = QItemSelection()
+        if view is self.page.tree:
+            cursor = QModelIndex(self.selection_cursor)
+            for _ in range(128):
+                if not cursor.isValid():
+                    break
+                if self.page._path_from_index(cursor) is not None:
+                    batch.select(cursor, cursor)
+                cursor = view.indexBelow(cursor)
+            self.selection_cursor = QPersistentModelIndex(cursor)
+            finished = not cursor.isValid()
+        else:
+            parent = QModelIndex(self.selection_parent)
+            last = min(model.rowCount(parent), self.selection_row + 128)
+            if last > self.selection_row:
+                batch.select(
+                    model.index(self.selection_row, 0, parent),
+                    model.index(last - 1, model.columnCount(parent) - 1, parent),
+                )
+            self.selection_row = last
+            finished = last >= model.rowCount(parent)
+        view.selectionModel().select(
+            batch,
+            QItemSelectionModel.SelectionFlag.Select
+            | QItemSelectionModel.SelectionFlag.Rows,
+        )
+        if finished:
+            self.stop()
+            self.page.status_changed.emit(
+                tr(
+                    "Selected {value0:,} item(s)",
+                    value0=len(self.page.selected_paths()),
+                )
+            )
+        else:
+            self.page.status_changed.emit(
+                tr(
+                    "Selecting items… {count:,} selected; Esc cancels",
+                    count=len(self.page.selected_paths()),
+                )
             )
 
     def stop(self):
+        active = self.selection_timer.isActive()
         self.selection_timer.stop()
+        self.selection_view = None
+        if active:
+            self.page.update_action_buttons()
 
     def dispose(self):
         self.stop()

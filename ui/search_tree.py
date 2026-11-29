@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+from collections import deque
+from time import monotonic
 
 from PySide6.QtCore import (
+    QItemSelection,
     QItemSelectionModel,
     QObject,
     QPersistentModelIndex,
@@ -58,6 +61,10 @@ class SearchTreeController(QObject):
         self.root = None
         self.expanded = set()
         self.selection = []
+        self.restoring = False
+        self.restore_timer = QTimer(self)
+        self.restore_timer.setInterval(5)
+        self.restore_timer.timeout.connect(self.restore_step)
         self.choice = QComboBox()
         add_choices(self.choice, ("List results", "Tree results"))
         self.choice.setToolTip(tr("Search results view"))
@@ -84,7 +91,7 @@ class SearchTreeController(QObject):
                 self.expanded.discard(path)
 
     def capture(self):
-        if self.page.search_view_active:
+        if self.page.search_view_active and not self.restore_timer.isActive():
             self.selection = self.page.selected_paths()[:256]
 
     def switch(self):
@@ -105,6 +112,7 @@ class SearchTreeController(QObject):
             self.restore_selection()
 
     def invalidate(self):
+        self.restore_timer.stop()
         self.generation += 1
         self.timer.stop()
         self.expanded.clear()
@@ -205,28 +213,81 @@ class SearchTreeController(QObject):
 
     def restore_selection(self):
         model = self.page.tree.model()
-        if isinstance(model, SearchTreeModel):
-            for path in list(self.expanded)[:64]:
-                index = model.index_for_path(path)
-                if index.isValid():
-                    self.page.tree.expand(index)
+        expanded = (
+            [
+                ("expanded", path)
+                for path in sorted(self.expanded, key=lambda p: (len(p.parts), str(p)))[
+                    :512
+                ]
+            ]
+            if isinstance(model, SearchTreeModel)
+            else []
+        )
+        self.restore_queue = deque(
+            expanded + [("selected", path) for path in self.selection]
+        )
+        self.restore_model = model
+        self.restore_deadline = monotonic() + 10
+        self.restore_limit = getattr(model, "published", 0) + 20000
+        self.restore_timer.start()
+
+    def user_selected(self, *args):
+        if not self.restoring:
+            self.restore_timer.stop()
+
+    def restore_step(self):
+        model = self.restore_model
+        if (
+            self.page.close_requested
+            or self.page.tree.model() is not model
+            or monotonic() > self.restore_deadline
+            or getattr(model, "published", 0) >= self.restore_limit
+        ):
+            self.restore_timer.stop()
+            return
         selection = self.page.tree.selectionModel()
-        for path in self.selection:
-            index = model.result_index(path)
-            if index.isValid():
+        batch = QItemSelection()
+        first = None
+        end = monotonic() + 0.006
+        while self.restore_queue and monotonic() < end:
+            kind, path = self.restore_queue[0]
+            index, pending = (
+                model.step_to_path(path, matched=kind == "selected")
+                if isinstance(model, SearchTreeModel)
+                else (model.result_index(path), False)
+            )
+            if pending:
+                break
+            self.restore_queue.popleft()
+            if not index.isValid():
+                continue
+            if kind == "expanded":
+                self.page.tree.expand(index)
+            else:
+                batch.select(index, index)
+                if first is None:
+                    first = index
+        self.restoring = True
+        try:
+            if batch:
                 selection.select(
-                    index,
+                    batch,
                     QItemSelectionModel.SelectionFlag.Select
                     | QItemSelectionModel.SelectionFlag.Rows,
                 )
-                if not selection.currentIndex().isValid():
-                    selection.setCurrentIndex(
-                        index, QItemSelectionModel.SelectionFlag.NoUpdate
-                    )
-                    self.page.preview_index = QPersistentModelIndex(index)
-                    self.page.tree.scrollTo(index)
+            if first is not None and not selection.currentIndex().isValid():
+                selection.setCurrentIndex(
+                    first, QItemSelectionModel.SelectionFlag.NoUpdate
+                )
+                self.page.preview_index = QPersistentModelIndex(first)
+                self.page.tree.scrollTo(first)
+        finally:
+            self.restoring = False
+        if not self.restore_queue:
+            self.restore_timer.stop()
 
     def stop(self):
+        self.restore_timer.stop()
         self.generation += 1
         self.timer.stop()
         if self.worker:

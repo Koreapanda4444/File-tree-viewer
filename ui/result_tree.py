@@ -51,10 +51,15 @@ class ResultTreeModel(QAbstractItemModel):
         super().__init__(parent)
         self.store = store
         self.loaded = {0: min(256, store.child_count(0))}
+        self.published = sum(self.loaded.values())
         self.nodes = OrderedDict()
         self.pages = OrderedDict()
+        self.counts = OrderedDict()
+        self.payloads = OrderedDict()
 
     def node(self, node_id):
+        if self.store.closed:
+            return None
         if node_id not in self.nodes:
             self.nodes[node_id] = self.store.node(node_id)
             while len(self.nodes) > 4096:
@@ -62,6 +67,29 @@ class ResultTreeModel(QAbstractItemModel):
         else:
             self.nodes.move_to_end(node_id)
         return self.nodes[node_id]
+
+    def child_count(self, node_id):
+        if self.store.closed:
+            return 0
+        if node_id not in self.counts:
+            self.counts[node_id] = self.store.child_count(node_id)
+            while len(self.counts) > 4096:
+                self.counts.popitem(last=False)
+        else:
+            self.counts.move_to_end(node_id)
+        return self.counts[node_id]
+
+    def evidence(self, node_id):
+        if node_id not in self.payloads:
+            record = self.node(node_id)
+            self.payloads[node_id] = (
+                json.loads(record[5]) if record and record[5] else None
+            )
+            while len(self.payloads) > 4096:
+                self.payloads.popitem(last=False)
+        else:
+            self.payloads.move_to_end(node_id)
+        return self.payloads[node_id]
 
     def rowCount(self, parent=INVALID):
         return (
@@ -76,24 +104,22 @@ class ResultTreeModel(QAbstractItemModel):
     def hasChildren(self, parent=INVALID):
         return (
             parent.column() <= 0
-            and self.store.child_count(parent.internalId() if parent.isValid() else 0)
-            > 0
+            and self.child_count(parent.internalId() if parent.isValid() else 0) > 0
         )
 
     def canFetchMore(self, parent):
         key = parent.internalId() if parent.isValid() else 0
-        return parent.column() <= 0 and self.loaded.get(
-            key, 0
-        ) < self.store.child_count(key)
+        return parent.column() <= 0 and self.loaded.get(key, 0) < self.child_count(key)
 
     def fetchMore(self, parent):
         if not self.canFetchMore(parent):
             return
         key = parent.internalId() if parent.isValid() else 0
         first = self.loaded.get(key, 0)
-        last = min(first + 256, self.store.child_count(key))
+        last = min(first + 256, self.child_count(key))
         self.beginInsertRows(parent, first, last - 1)
         self.loaded[key] = last
+        self.published += last - first
         self.endInsertRows()
 
     def index(self, row, column, parent=INVALID):
@@ -122,7 +148,7 @@ class ResultTreeModel(QAbstractItemModel):
         record = self.node(index.internalId())
         if record is None:
             return None
-        payload = json.loads(record[5]) if record[5] else None
+        payload = self.evidence(record[0])
         if role == Qt.ItemDataRole.DisplayRole:
             return (
                 record[3],

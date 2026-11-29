@@ -468,6 +468,7 @@ class IntegrationChecks(unittest.TestCase):
         self.assertEqual(set(page.selected_paths()), set(paths))
         set_choice_text(page.search_tree.choice, "List results")
         self.assertIs(page.tree.model(), page.search_results)
+        wait_for(lambda: not page.search_tree.restore_timer.isActive())
         self.assertEqual(set(page.selected_paths()), set(paths))
         set_choice_text(page.search_tree.choice, "Tree results")
         wait_for(

@@ -22,6 +22,24 @@ class FileSortModel(QSortFilterProxyModel):
     def path_from_index(self, index):
         return self.sourceModel().path_from_index(self.mapToSource(index))
 
+    def sort(self, column, order=Qt.SortOrder.AscendingOrder):
+        options = (
+            column,
+            order == Qt.SortOrder.DescendingOrder,
+            getattr(self, "grouping", "None"),
+            getattr(self, "folders_first", True),
+        )
+        # The background index already sorted the entire directory. Keeping the
+        # proxy in source order avoids sorting every published page again on Qt's
+        # UI thread. An independent caller requesting another order retains the
+        # normal proxy comparator.
+        super().sort(
+            -1
+            if getattr(self.sourceModel(), "sort_options", None) == options
+            else column,
+            order,
+        )
+
     def node(self, index):
         return self.sourceModel().node_from_index(index)
 
@@ -55,6 +73,7 @@ class FileSortModel(QSortFilterProxyModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         if (
             role == Qt.ItemDataRole.ForegroundRole
+            and self.cut_paths
             and index.isValid()
             and (path := self.path_from_index(index)) is not None
             and normalized_path(path) in self.cut_paths

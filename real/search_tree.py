@@ -66,6 +66,8 @@ class SearchTreeModel(ResultTreeModel):
         if not index.isValid():
             return None
         record = self.node(index.internalId())
+        if record is None:
+            return None
         payload = self.payload(index)
         path = self.root / record[2]
         if role == Qt.ItemDataRole.DisplayRole:
@@ -123,21 +125,7 @@ class SearchTreeModel(ResultTreeModel):
     result_index = file_index
 
     def index_for_path(self, path, *, matched=False):
-        try:
-            relative = Path(path).relative_to(self.root).as_posix()
-        except ValueError:
-            return QModelIndex()
-        row = self.store.database.execute(
-            "SELECT id FROM nodes WHERE path=?"
-            + (" AND status='match'" if matched else ""),
-            (relative,),
-        ).fetchone()
-        if not row:
-            return QModelIndex()
-        chain, current = [], self.node(row[0])
-        while current and len(chain) <= 256:
-            chain.append(current)
-            current = self.node(current[1]) if current[1] else None
+        chain = self.path_chain(path, matched=matched)
         if (
             sum(max(0, item[6] + 1 - self.loaded.get(item[1], 0)) for item in chain)
             > 4096
@@ -149,6 +137,35 @@ class SearchTreeModel(ResultTreeModel):
                 self.fetchMore(parent)
             parent = self.index(item[6], 0, parent)
         return parent
+
+    def path_chain(self, path, *, matched=False):
+        try:
+            relative = Path(path).relative_to(self.root).as_posix()
+        except ValueError:
+            return []
+        relative = "" if relative == "." else relative
+        row = self.store.database.execute(
+            "SELECT id FROM nodes WHERE path=?"
+            + (" AND status='match'" if matched else ""),
+            (relative,),
+        ).fetchone()
+        if not row:
+            return []
+        chain, current = [], self.node(row[0])
+        while current and len(chain) <= 256:
+            chain.append(current)
+            current = self.node(current[1]) if current[1] else None
+        return chain
+
+    def step_to_path(self, path, *, matched=False):
+        chain = self.path_chain(path, matched=matched)
+        parent = QModelIndex()
+        for item in reversed(chain):
+            if self.rowCount(parent) <= item[6] and self.canFetchMore(parent):
+                self.fetchMore(parent)
+                return QModelIndex(), True
+            parent = self.index(item[6], 0, parent)
+        return parent, False
 
     def file_neighbor(self, path, direction, current):
         return self.source.file_neighbor(path, direction, self.source.file_index(path))

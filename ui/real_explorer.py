@@ -180,7 +180,7 @@ class RealExplorerPage(ExplorerPage):
         self.folders_first.toggled.connect(self.update_sorting)
         for view in (self.folder_view, self.folder_icons):
             view.setItemDelegate(FileGroupDelegate(view))
-        self.folder_view.setUniformRowHeights(False)
+        self.folder_view.setUniformRowHeights(True)
         self.folder_view.header().sectionClicked.connect(self.sort_by_header)
 
         self.select_root_button.setEnabled(True)
@@ -518,6 +518,7 @@ class RealExplorerPage(ExplorerPage):
         )
         self.folder_view.header().setSortIndicatorShown(True)
         self.folder_icons.setUniformItemSizes(choice_text(self.group_field) == "None")
+        self.folder_view.setUniformRowHeights(choice_text(self.group_field) == "None")
         self.folder_view.viewport().update()
         self.folder_icons.viewport().update()
 
@@ -1307,6 +1308,9 @@ class RealExplorerPage(ExplorerPage):
         return "-"
 
     def selected_paths(self) -> list[Path]:
+        cached = getattr(self, "_selected_cache", None)
+        if cached is not None:
+            return list(cached)
         selection = self.tree.selectionModel()
         current_model = self.tree.model()
         path_from_index = getattr(current_model, "path_from_index", None)
@@ -1315,15 +1319,45 @@ class RealExplorerPage(ExplorerPage):
 
         paths = []
         seen = set()
-        for index in selection.selectedRows(0):
-            path = path_from_index(index)
-            if path is None:
+        for selected in selection.selection():
+            if selected.left() > 0:
                 continue
-            key = str(path.absolute())
-            if key not in seen:
-                paths.append(path)
-                seen.add(key)
+            parent = selected.parent()
+            source = (
+                self.browse_model.mapToSource(parent)
+                if current_model is self.browse_model
+                else None
+            )
+            node = self.model.node_from_index(source) if source is not None else None
+            if (
+                node is not None
+                and selected.top() == 0
+                and selected.bottom() + 1 == len(node.children)
+                and current_model.rowCount(parent) == len(node.children)
+                or (
+                    node is not None
+                    and current_model is self.browse_model
+                    and self.browse_model.sortColumn() == -1
+                )
+            ):
+                candidates = (
+                    child.path
+                    for child in node.children[selected.top() : selected.bottom() + 1]
+                )
+            else:
+                candidates = (
+                    path_from_index(current_model.index(row, 0, parent))
+                    for row in range(selected.top(), selected.bottom() + 1)
+                )
+            for path in candidates:
+                if path is not None and path not in seen:
+                    paths.append(path)
+                    seen.add(path)
+        self._selected_cache = tuple(paths)
         return paths
+
+    def invalidate_selection_cache(self, *args):
+        self._selected_cache = None
 
     def update_action_buttons(self, *args: object) -> None:
         self.update_navigation_buttons()
@@ -1331,6 +1365,10 @@ class RealExplorerPage(ExplorerPage):
             self.search_is_running
             or self.operation_is_running
             or self.has_virtual_selection
+            or (
+                hasattr(self, "file_commands")
+                and self.file_commands.selection_timer.isActive()
+            )
         )
         self.compare_files_button.setEnabled(not blocked)
         self.name_input.setEnabled(not blocked and self.model.root_path is not None)
@@ -1379,6 +1417,11 @@ class RealExplorerPage(ExplorerPage):
         dialog.deleteLater()
 
     def mutations_available(self):
+        if self.file_commands.selection_timer.isActive():
+            self.status_changed.emit(
+                tr("Wait for selection to finish, or press Esc to cancel it")
+            )
+            return False
         if self.has_virtual_selection:
             self.status_changed.emit(
                 tr(
@@ -1405,6 +1448,7 @@ class RealExplorerPage(ExplorerPage):
             self.search_view_active
             and index.isValid()
             and self._path_from_index(index) is None
+            and not self.selected_paths()
         )
 
     def create_new_file(self) -> None:
@@ -1841,6 +1885,9 @@ class RealExplorerPage(ExplorerPage):
         return [path for path in self.selected_paths() if root is None or path != root]
 
     def _set_tree_model(self, model: FileTreeModel | SearchResultsModel) -> None:
+        if hasattr(self, "file_commands"):
+            self.file_commands.stop()
+        self.invalidate_selection_cache()
         if self.tree.model() is self.browse_model:
             self._tree_column_widths = self.tree_column_widths()
         if model is not self.model and hasattr(self, "tree_navigation"):
@@ -1857,6 +1904,9 @@ class RealExplorerPage(ExplorerPage):
         self.folder_view.setColumnWidth(1, 110)
         selection = self.tree.selectionModel()
         if selection is not None:
+            if hasattr(self, "search_tree"):
+                selection.selectionChanged.connect(self.search_tree.user_selected)
+            selection.selectionChanged.connect(self.invalidate_selection_cache)
             selection.selectionChanged.connect(self.update_action_buttons)
             selection.currentChanged.connect(self.preview_selection_changed)
         self.update_action_buttons()

@@ -262,6 +262,7 @@ class SearchResultsModel(QAbstractItemModel):
             "PRIMARY KEY(category, position)) WITHOUT ROWID"
         )
         self._counts = [0, 0]
+        self._database.execute("CREATE INDEX result_paths ON results(path,category,position)")
         self._cache: OrderedDict[tuple[int, int], list[tuple]] = OrderedDict()
         self._closed = False
         self.icons = FileIconCache()

@@ -4,12 +4,13 @@ import json
 import sqlite3
 import tempfile
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
+from dataclasses import fields as dataclass_fields
 from enum import Enum
 from pathlib import Path
 
 from fs_paths import normalized_path
-from snapshot import FileSnapshot
+from snapshot import FileSnapshot, SnapshotEntry
 from snapshot_store import check_cancelled
 
 
@@ -101,6 +102,25 @@ class SnapshotComparison:
             self._database.close()
             self._temporary_directory.cleanup()
 
+    def iter_changes(self):
+        if self._closed:
+            raise RuntimeError("The Snapshot comparison is closed")
+        cursor = self._database.execute(
+            "SELECT kind,source,target,before_data,after_data,details FROM changes ORDER BY id"
+        )
+        try:
+            for kind, source, target, before, after, details in cursor:
+                yield SnapshotChange(
+                    SnapshotChangeKind(kind),
+                    source,
+                    target,
+                    json.loads(before) if before else None,
+                    json.loads(after) if after else None,
+                    details,
+                )
+        finally:
+            cursor.close()
+
 
 def compare_snapshots(
     before: FileSnapshot,
@@ -129,24 +149,33 @@ def compare_snapshots(
     new = next(right, None)
     batch = []
     processed = 0
+    entry_fields = tuple(field.name for field in dataclass_fields(SnapshotEntry))
 
     def add(kind, source, target, details):
         entry = target or source
 
         def encode(value):
             return (
-                json.dumps(asdict(value), default=str, ensure_ascii=True)
+                json.dumps(
+                    {key: getattr(value, key) for key in entry_fields},
+                    default=str,
+                    ensure_ascii=True,
+                )
                 if value
                 else None
             )
 
+        before_data = encode(source)
+        after_data = (
+            before_data if source is not None and source == target else encode(target)
+        )
         batch.append(
             (
                 kind.value,
                 str(source.path) if source else None,
                 str(target.path) if target else None,
-                encode(source),
-                encode(target),
+                before_data,
+                after_data,
                 details,
                 entry.identity,
                 entry.size,

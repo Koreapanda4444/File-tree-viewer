@@ -25,6 +25,8 @@ from ui.i18n import tr
 
 PAGE_SIZE = 256
 INVALID_INDEX = QModelIndex()
+SELECTABLE_FLAGS = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+DRAG_FLAGS = SELECTABLE_FLAGS | Qt.ItemFlag.ItemIsDragEnabled
 
 
 @dataclass(slots=True)
@@ -445,12 +447,10 @@ class FileTreeModel(QAbstractItemModel):
         return None
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:
-        if not index.isValid() or self.node_from_index(index) is None:
+        node = self.node_from_index(index)
+        if node is None:
             return Qt.ItemFlag.NoItemFlags
-        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-        if self.node_from_index(index) is not self.root:
-            flags |= Qt.ItemFlag.ItemIsDragEnabled
-        return flags
+        return SELECTABLE_FLAGS if node is self.root else DRAG_FLAGS
 
     def mimeTypes(self):
         return ["text/uri-list"]

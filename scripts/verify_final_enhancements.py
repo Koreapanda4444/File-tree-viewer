@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import verify_enhancements as support
@@ -221,6 +222,188 @@ class IntegrationChecks(unittest.TestCase):
         pending.reject()
         wait_for(lambda: pending.thread is None and not pending.isVisible())
         pending.deleteLater()
+
+    def test_clipboard_native_effects_quoted_paths_and_malformed_inputs(self):
+        from PySide6.QtCore import QMimeData, QUrl
+
+        from real.file_clipboard import (
+            DROP_EFFECT,
+            FILE_MIME,
+            file_mime,
+            read_file_mime,
+        )
+
+        path = self.base / "한글 and space.txt"
+        path.touch()
+        data = file_mime([path])
+        self.assertEqual(data.text(), str(path))
+        self.assertEqual(read_file_mime(data)[0], [path])
+        native = QMimeData()
+        native.setUrls([QUrl.fromLocalFile(str(path))])
+        native.setData(DROP_EFFECT, (2).to_bytes(4, "little"))
+        self.assertTrue(read_file_mime(native)[1])
+        native.setData(DROP_EFFECT, b"\2")
+        self.assertFalse(read_file_mime(native)[1])
+        text = QMimeData()
+        text.setText('"' + str(path) + '"')
+        self.assertEqual(read_file_mime(text), ([path], False, None))
+        for invalid in ("relative.txt", "https://example.invalid/file", ""):
+            text.setText(invalid)
+            with self.assertRaises(ValueError):
+                read_file_mime(text)
+        data.setData(FILE_MIME, b'{"entries":[]}')
+        with self.assertRaises(ValueError):
+            read_file_mime(data)
+
+    def test_external_cut_move_clears_only_consumed_clipboard_and_undoes(self):
+        from PySide6.QtCore import QMimeData, QUrl
+
+        from real.file_clipboard import DROP_EFFECT
+
+        root = self.base / "root"
+        root.mkdir()
+        destination = root / "destination"
+        destination.mkdir()
+        source = root / "원본.txt"
+        source.write_text("safe", encoding="utf-8")
+        page = self.window.real_page
+        page.set_root(root)
+        wait_for(lambda: page.model.root.inventory is not None)
+        native = QMimeData()
+        native.setUrls([QUrl.fromLocalFile(str(source))])
+        native.setData(DROP_EFFECT, (2).to_bytes(4, "little"))
+        APP.clipboard().setMimeData(native)
+        page.file_commands.paste(destination)
+        wait_for(lambda: not page.operation_is_running)
+        self.assertTrue((destination / source.name).exists())
+        self.assertFalse(source.exists())
+        clipboard = APP.clipboard().mimeData()
+        self.assertFalse(clipboard is not None and clipboard.hasUrls())
+        page.undo_last_operation()
+        wait_for(lambda: not page.operation_is_running)
+        self.assertEqual(source.read_text(encoding="utf-8"), "safe")
+        self.assertFalse((destination / source.name).exists())
+
+    def test_drop_target_and_modifiers_preserve_engine_owned_moves(self):
+        from PySide6.QtCore import QModelIndex, QPointF, Qt
+        from PySide6.QtGui import QDropEvent
+
+        from real.file_clipboard import file_mime
+
+        root = self.base / "drop"
+        (root / "nested").mkdir(parents=True)
+        path = root / "nested/file.txt"
+        path.touch()
+        page = self.window.real_page
+        page.set_root(root)
+        page.file_revealer.start(path)
+        wait_for(lambda: page.current_preview_path == path)
+        drop = page.file_drop
+        self.assertEqual(drop.destination(page.folder_view, QModelIndex()), path.parent)
+        index = page.browse_model.mapFromSource(page.model.index_for_path(path))
+        self.assertEqual(drop.destination(page.tree, index), path.parent)
+        for modifier, expected in (
+            (Qt.KeyboardModifier.ControlModifier, "copy"),
+            (Qt.KeyboardModifier.ShiftModifier, "move"),
+            (
+                Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+                None,
+            ),
+        ):
+            event = QDropEvent(
+                QPointF(1, 1),
+                Qt.DropAction.CopyAction | Qt.DropAction.MoveAction,
+                file_mime([path]),
+                Qt.MouseButton.LeftButton,
+                modifier,
+            )
+            self.assertEqual(drop.choose_action(page.tree, event), expected)
+            if expected:
+                drop.accept_worker_owned_transfer(event)
+                self.assertEqual(event.dropAction(), Qt.DropAction.CopyAction)
+        page.search_view_active = True
+        with self.assertRaises(ValueError):
+            drop.destination(page.tree, QModelIndex())
+        page.search_view_active = False
+
+    def test_open_requests_are_literal_and_missing_associations_are_reported(self):
+        from fs_ops import operation_error
+        from ui.external_open import open_external
+
+        path = self.base / "한글 & spaces.txt"
+        path.touch()
+        with patch(
+            "ui.external_open.QDesktopServices.openUrl", return_value=True
+        ) as request:
+            self.assertTrue(open_external(path, self.window))
+            self.assertEqual(request.call_args.args[0].toLocalFile(), str(path))
+        with (
+            patch(
+                "ui.external_open.QFileDialog.getOpenFileName",
+                return_value=(str(path), ""),
+            ),
+            patch(
+                "ui.external_open.QProcess.startDetached", return_value=(True, 10)
+            ) as run,
+        ):
+            self.assertTrue(open_external(path, self.window, choose_program=True))
+            self.assertEqual(run.call_args.args, (str(path), [str(path)]))
+        with (
+            patch("ui.external_open.QDesktopServices.openUrl", return_value=False),
+            patch("ui.external_open.QMessageBox.warning") as warning,
+        ):
+            self.assertFalse(open_external(path, self.window))
+            self.assertTrue(warning.called)
+        error = OSError("network unavailable")
+        error.winerror = 53
+        self.assertIn("Reconnect", operation_error(error))
+        path.unlink()
+        with patch("ui.external_open.QMessageBox.warning"):
+            self.assertFalse(open_external(path, self.window))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows NTFS junction check")
+    def test_windows_junction_and_long_path_file_safety(self):
+        import subprocess
+
+        from file_operations import FileOperationTask
+
+        root = self.base / "target"
+        root.mkdir()
+        (root / "keep.txt").write_text("keep")
+        junction = self.base / "junction"
+        result = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(junction), str(root)],
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        destination = self.base / "destination"
+        destination.mkdir()
+        changes, errors = FileOperationTask(
+            "copy", sources=[junction], destination=destination
+        ).run()
+        self.assertEqual(changes, [])
+        self.assertTrue(errors)
+        self.assertEqual((root / "keep.txt").read_text(), "keep")
+        deep = self.base
+        for n in range(16):
+            deep /= f"long_segment_{n:02}_folder"
+        try:
+            deep.mkdir(parents=True)
+            source = deep / "한글 long.txt"
+            source.write_text("long", encoding="utf-8")
+        except OSError as error:
+            self.skipTest(
+                "Long paths unavailable under this Windows policy: " + str(error)
+            )
+        changes, errors = FileOperationTask(
+            "copy", sources=[source], destination=destination
+        ).run()
+        self.assertFalse(errors)
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(
+            (destination / source.name).read_text(encoding="utf-8"), "long"
+        )
 
 
 if __name__ == "__main__":

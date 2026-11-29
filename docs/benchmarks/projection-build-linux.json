@@ -1,0 +1,12 @@
+{
+  "input": {
+    "siblings": 30000,
+    "readiness_queries": 1000
+  },
+  "milliseconds": {
+    "hierarchy_build": 872.297,
+    "readiness_queries": 0.629
+  },
+  "published_rows": 258,
+  "path_cache_entries": 4096
+}

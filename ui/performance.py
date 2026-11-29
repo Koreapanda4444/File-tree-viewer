@@ -158,6 +158,7 @@ class SnapshotCompareWorker(CancellableWorker):
             result = compare_snapshots(
                 before,
                 self.snapshot,
+                include_unchanged=True,
                 cancelled=self._cancelled,
                 progress=self.progress.emit,
             )

@@ -1,0 +1,34 @@
+{
+  "benchmark_version": 2,
+  "environment": {
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "qt": "6.12.0",
+    "cpus": 9,
+    "storage": "fresh temporary files, warm OS cache; offscreen Qt"
+  },
+  "input": {
+    "entries": 100000,
+    "wide": 10000,
+    "repeats": 3
+  },
+  "milliseconds": {
+    "directory_cached_sort": 28.181,
+    "directory_initial_median": 54.0,
+    "directory_ui_heartbeat_max_gap": 26.796,
+    "search_result_insert": 883.33,
+    "search_200_path_lookups": 2.356,
+    "search_result_clear": 5.774,
+    "snapshot_scan": 518.981,
+    "snapshot_self_compare": 2433.469,
+    "comparison_last_page": 9.949,
+    "deep_64_path_reveal": 332.189,
+    "ctrl_a_current_folder": 3214.111,
+    "ctrl_a_ui_heartbeat_max_gap": 541.607,
+    "ten_selected_path_queries": 0.186,
+    "dual_layout_cycle": 392.367,
+    "refresh_first_page": 140.584
+  },
+  "selection_ui_heartbeat_ticks": 86,
+  "process_peak_rss_mib": 130.23828125
+}

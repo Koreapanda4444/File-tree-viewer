@@ -737,6 +737,92 @@ class IntegrationChecks(unittest.TestCase):
         dialog.reject()
         dialog.deleteLater()
 
+    def test_large_selection_is_batched_cancellable_and_keeps_folder_scope(self):
+        from PySide6.QtCore import QEvent, Qt, QTimer
+        from PySide6.QtGui import QKeyEvent
+
+        root = self.base / "selection"
+        (root / "nested").mkdir(parents=True)
+        for n in range(2400):
+            (root / "nested" / f"file_{n:04}.txt").touch()
+        (root / "outside.txt").touch()
+        page = self.window.real_page
+        page.set_root(root)
+        target = root / "nested/file_0000.txt"
+        page.file_revealer.start(target)
+        wait_for(lambda: page.current_preview_path == target)
+        wait_for(lambda: not page.preview_is_running)
+        page.file_commands.select_all()
+        self.assertTrue(page.file_commands.selection_timer.isActive())
+        self.assertFalse(page.mutations_available())
+        page.file_commands.eventFilter(
+            page.tree,
+            QKeyEvent(
+                QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+            ),
+        )
+        self.assertFalse(page.file_commands.selection_timer.isActive())
+        ticks = []
+        timer = QTimer()
+        timer.setInterval(5)
+        timer.timeout.connect(lambda: ticks.append(True))
+        timer.start()
+        page.file_commands.select_all()
+        wait_for(lambda: not page.file_commands.selection_timer.isActive())
+        timer.stop()
+        self.assertEqual(len(page.selected_paths()), 2400)
+        self.assertTrue(
+            all(path.parent == target.parent for path in page.selected_paths())
+        )
+        self.assertGreater(len(ticks), 5)
+        page.tree.clearSelection()
+        self.assertEqual(page.selected_paths(), [])
+
+    def test_directory_sort_cache_revalidates_names_and_reloads_metadata(self):
+        from real.directory_index import is_hidden
+        from ui.i18n import set_choice_text
+
+        root = self.base / "sorting"
+        root.mkdir()
+        (root / "a.txt").write_bytes(b"a")
+        (root / "b.png").write_bytes(b"12345")
+        (root / "folder").mkdir()
+        page = self.window.real_page
+        page.set_root(root)
+        wait_for(lambda: page.model.root.inventory is not None)
+        with patch("real.directory_index.is_hidden", wraps=is_hidden) as hidden:
+            page.sort_order.setCurrentIndex(1)
+            wait_for(lambda: not page.model.root.fetch_pending)
+            self.assertEqual(hidden.call_count, 0)
+        (root / "a.txt").write_bytes(b"x" * 20)
+        page.sort_field.setCurrentIndex(2)
+        wait_for(lambda: not page.model.root.fetch_pending)
+        self.assertEqual(
+            [e.size for e in page.model.root.inventory if not e.is_directory], [20, 5]
+        )
+        (root / "new.txt").touch()
+        page.sort_field.setCurrentIndex(0)
+        wait_for(lambda: not page.model.root.fetch_pending)
+        self.assertIn("new.txt", [e.name for e in page.model.root.inventory])
+        for column in range(4):
+            for order in range(2):
+                for group in ("None", "Type"):
+                    page.sort_field.setCurrentIndex(column)
+                    page.sort_order.setCurrentIndex(order)
+                    set_choice_text(page.group_field, group)
+                    wait_for(lambda: not page.model.root.fetch_pending)
+                    source = page.model.index(0, 0)
+                    parent = page.browse_model.mapFromSource(source)
+                    visible = [
+                        page.browse_model.path_from_index(
+                            page.browse_model.index(n, 0, parent)
+                        )
+                        for n in range(page.browse_model.rowCount(parent))
+                    ]
+                    self.assertEqual(
+                        visible, [entry.path for entry in page.model.root.inventory]
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

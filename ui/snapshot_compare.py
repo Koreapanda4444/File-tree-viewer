@@ -124,7 +124,7 @@ class SnapshotComparisonDialog(QDialog):
         layout.addWidget(note)
         row = QHBoxLayout()
         self.filter = QComboBox()
-        add_choice(self.filter, "All changes", None)
+        add_choice(self.filter, "All items", None)
         for kind in SnapshotChangeKind:
             add_choice(
                 self.filter,

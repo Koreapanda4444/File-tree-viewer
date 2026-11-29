@@ -33,12 +33,10 @@ class FileSortModel(QSortFilterProxyModel):
         # proxy in source order avoids sorting every published page again on Qt's
         # UI thread. An independent caller requesting another order retains the
         # normal proxy comparator.
-        super().sort(
-            -1
-            if getattr(self.sourceModel(), "sort_options", None) == options
-            else column,
-            order,
-        )
+        if getattr(self.sourceModel(), "sort_options", None) == options:
+            super().sort(-1, Qt.SortOrder.AscendingOrder)
+        else:
+            super().sort(column, order)
 
     def node(self, index):
         return self.sourceModel().node_from_index(index)

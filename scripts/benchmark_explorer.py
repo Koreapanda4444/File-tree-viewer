@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -32,9 +33,10 @@ def elapsed(callback):
     return result, (time.perf_counter() - started) * 1000
 
 
-def benchmark(entries=100000, wide=10000, repeats=3):
+def benchmark(entries=100000, wide=10000, repeats=3, *, extended=False):
     app = QApplication.instance() or QApplication([])
     report = {
+        "benchmark_version": 2,
         "environment": {
             "platform": platform.platform(),
             "python": platform.python_version(),
@@ -154,6 +156,76 @@ def benchmark(entries=100000, wide=10000, repeats=3):
                 comparison.close()
         finally:
             before.close()
+        if extended:
+            from ui.reveal import FileRevealer
+            from ui.window import MainWindow
+
+            deep = root / "deep"
+            deep.mkdir()
+            target = deep
+            for _ in range(64):
+                target /= "d"
+                target.mkdir()
+            leaf = target / "leaf.txt"
+            leaf.touch()
+            model = FileTreeModel()
+            model.set_root(deep)
+            revealer = FileRevealer(model)
+            found = []
+            revealer.found.connect(found.append)
+            _, values["deep_64_path_reveal"] = elapsed(
+                lambda: (revealer.start(leaf), wait(lambda: bool(found)))
+            )
+            revealer.stop()
+            model.close()
+            model.index_pool.waitForDone()
+            revealer.deleteLater()
+            model.deleteLater()
+            with patch("application_paths.data_directory", return_value=root / "data"):
+                window = MainWindow()
+                window.show()
+                app.processEvents()
+                page = window.real_page
+                page.set_root(folder)
+                wait(lambda: page.model.root.inventory is not None)
+                gaps.clear()
+                previous = time.perf_counter()
+                timer.start()
+                _, values["ctrl_a_current_folder"] = elapsed(
+                    lambda: (
+                        page.file_commands.select_all(),
+                        wait(lambda: not page.file_commands.selection_timer.isActive()),
+                    )
+                )
+                values["ctrl_a_ui_heartbeat_max_gap"] = max(gaps, default=0)
+                report["selection_ui_heartbeat_ticks"] = len(gaps)
+                timer.stop()
+                if len(page.selected_paths()) != wide:
+                    raise RuntimeError(
+                        "Benchmark selection count differs from the directory"
+                    )
+                _, values["ten_selected_path_queries"] = elapsed(
+                    lambda: [page.selected_paths() for _ in range(10)]
+                )
+                _, values["dual_layout_cycle"] = elapsed(
+                    lambda: (
+                        window.real_workspace.set_dual(True),
+                        app.processEvents(),
+                        window.real_workspace.set_dual(False),
+                        app.processEvents(),
+                    )
+                )
+                _, values["refresh_first_page"] = elapsed(
+                    lambda: (
+                        page.refresh_root(),
+                        wait(lambda: page.model.root.inventory is not None),
+                    )
+                )
+                window.close()
+                wait(lambda: not window.isVisible())
+                window.deleteLater()
+                app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+                app.processEvents()
         if sys.platform != "win32":
             import resource
 
@@ -164,15 +236,51 @@ def benchmark(entries=100000, wide=10000, repeats=3):
     return report
 
 
+def projection_benchmark(entries=30000):
+    from result_tree import ResultTreeStore, TreeRecord
+    from ui.result_tree import ResultTreeModel
+
+    store, build_ms = elapsed(
+        lambda: ResultTreeStore().build(
+            TreeRecord(f"wide/item_{n:07}.txt", "modified", {}, {}, "Metadata")
+            for n in range(entries)
+        )
+    )
+    try:
+        model = ResultTreeModel(store)
+        root = model.index(0, 0)
+        model.fetchMore(root)
+        folder = model.index(0, 0, root)
+        model.fetchMore(folder)
+        _, query_ms = elapsed(lambda: [model.canFetchMore(folder) for _ in range(1000)])
+        return {
+            "input": {"siblings": entries, "readiness_queries": 1000},
+            "milliseconds": {
+                "hierarchy_build": round(build_ms, 3),
+                "readiness_queries": round(query_ms, 3),
+            },
+            "published_rows": sum(model.loaded.values()),
+            "path_cache_entries": len(store.paths),
+        }
+    finally:
+        store.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--entries", type=int, default=100000)
     parser.add_argument("--wide", type=int, default=10000)
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--extended", action="store_true")
+    parser.add_argument("--projection", action="store_true")
     args = parser.parse_args()
     if min(args.entries, args.wide, args.repeats) <= 0:
         parser.error("Workload sizes must be positive")
-    result = benchmark(args.entries, args.wide, args.repeats)
+    result = (
+        projection_benchmark(args.entries)
+        if args.projection
+        else benchmark(args.entries, args.wide, args.repeats, extended=args.extended)
+    )
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))

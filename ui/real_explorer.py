@@ -74,6 +74,7 @@ from ui.quick_access import QuickAccess
 from ui.reveal import FileRevealer
 from ui.search_options import SearchOptionsDialog
 from ui.search_tools import SearchTools
+from ui.search_tree import SearchTreeController
 from ui.tasks import prepare_worker_thread
 from ui.tree_navigation import TreeNavigation
 from write_policy import policy, writes_allowed
@@ -273,6 +274,7 @@ class RealExplorerPage(ExplorerPage):
         self.explorer_state = ExplorerState(self)
         self.explorer_layout = ExplorerLayout(self)
         self.tree_navigation = TreeNavigation(self)
+        self.search_tree = SearchTreeController(self)
         self.file_revealer.started.connect(self.tree_navigation.cancel)
         self.file_revealer.started.connect(self.explorer_state.stop)
         self.tree.header().sectionClicked.connect(self.sort_by_header)
@@ -564,7 +566,7 @@ class RealExplorerPage(ExplorerPage):
 
     def quick_look_neighbor(self, path, direction):
         if self.search_view_active:
-            return self.search_results.file_neighbor(
+            return self.tree.model().file_neighbor(
                 path, direction, self.tree.currentIndex()
             )
         paths = self.quick_look_paths(path)
@@ -577,7 +579,7 @@ class RealExplorerPage(ExplorerPage):
     def select_quick_path(self, path):
         index = self.model.index_for_path(path)
         if self.search_view_active:
-            candidate = self.search_results.file_index(path)
+            candidate = self.tree.model().file_index(path)
             if candidate.isValid():
                 self.tree.setCurrentIndex(candidate)
         elif index.isValid():
@@ -739,6 +741,7 @@ class RealExplorerPage(ExplorerPage):
         self._show_path(None)
         self.search_results.clear()
         self.search_view_active = True
+        self.search_tree.root = root
         self.search_outcome = None
         self.search_error = ""
         self._set_tree_model(self.search_results)
@@ -772,6 +775,7 @@ class RealExplorerPage(ExplorerPage):
         try:
             if self.search_view_active and self.live_search.accepts:
                 self.search_results.append_results(batch)
+                self.search_tree.updated()
         except (OSError, sqlite3.Error) as error:
             if worker is not None:
                 worker.cancel()
@@ -847,6 +851,7 @@ class RealExplorerPage(ExplorerPage):
         self.search_thread = None
         self.search_worker = None
         self._set_search_running(False)
+        self.search_tree.updated(final=True)
 
         if (
             self.search_view_active
@@ -886,6 +891,7 @@ class RealExplorerPage(ExplorerPage):
 
         path = self._path_from_index(current)
         if path == self.current_preview_path:
+            self.preview_index = QPersistentModelIndex(current)
             return
         if not self._confirm_editor_transition():
             self._restore_preview_selection()
@@ -1313,7 +1319,11 @@ class RealExplorerPage(ExplorerPage):
 
     def update_action_buttons(self, *args: object) -> None:
         self.update_navigation_buttons()
-        blocked = self.search_is_running or self.operation_is_running
+        blocked = (
+            self.search_is_running
+            or self.operation_is_running
+            or self.has_virtual_selection
+        )
         self.compare_files_button.setEnabled(not blocked)
         self.name_input.setEnabled(not blocked and self.model.root_path is not None)
         self.jump_button.setEnabled(not blocked and self.model.root_path is not None)
@@ -1361,6 +1371,13 @@ class RealExplorerPage(ExplorerPage):
         dialog.deleteLater()
 
     def mutations_available(self):
+        if self.has_virtual_selection:
+            self.status_changed.emit(
+                tr(
+                    "Ancestor paths are comparison context; select a matched item or open its real location"
+                )
+            )
+            return False
         if not writes_allowed(self):
             return False
         workspace = getattr(self, "workspace", None)
@@ -1371,6 +1388,15 @@ class RealExplorerPage(ExplorerPage):
                 workspace is not None
                 and any(p.operation_is_running for p in workspace.panes)
             )
+        )
+
+    @property
+    def has_virtual_selection(self):
+        index = self.tree.currentIndex()
+        return (
+            self.search_view_active
+            and index.isValid()
+            and self._path_from_index(index) is None
         )
 
     def create_new_file(self) -> None:
@@ -1813,6 +1839,7 @@ class RealExplorerPage(ExplorerPage):
         self.directory_filter.timer.stop()
         self.file_revealer.stop()
         waiting = self.search_export_thread is not None
+        waiting = not self.search_tree.stop() or waiting
         if self.search_export_worker is not None:
             self.search_export_worker.cancel()
         waiting = not self.path_completion.stop() or waiting
@@ -1845,6 +1872,7 @@ class RealExplorerPage(ExplorerPage):
         self.explorer_state.stop()
         self.file_commands.dispose()
         self.model.close()
+        self.search_tree.close()
         self.search_results.close()
 
     def _set_search_running(self, running: bool) -> None:
@@ -1877,6 +1905,7 @@ class RealExplorerPage(ExplorerPage):
         if (
             not self.search_is_running
             and self.search_export_thread is None
+            and self.search_tree.thread is None
             and not self.operation_is_running
             and not self.preview_is_running
             and self.path_completion.thread is None

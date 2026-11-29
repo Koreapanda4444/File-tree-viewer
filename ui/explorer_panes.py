@@ -27,6 +27,7 @@ def save_pane(page, settings, key, *, panels=None):
         "history": [str(path) for path in page.history.paths],
         "position": page.history.position,
         "view": choice_text(page.folder_panel.mode),
+        "search_view": choice_text(page.search_tree.choice),
         "sort": page.sort_field.currentIndex(),
         "order": page.sort_order.currentIndex(),
         "group": choice_text(page.group_field),
@@ -83,6 +84,9 @@ def restore_pane(page, settings, key):
         page.sort_order.setCurrentIndex(state.get("order", 0))
         set_choice_text(page.group_field, state.get("group", "None"))
         set_choice_text(page.folder_panel.mode, state.get("view", "Details"))
+        set_choice_text(
+            page.search_tree.choice, state.get("search_view", "List results")
+        )
         page.folders_first.setChecked(state.get("folders_first") is not False)
         page.show_hidden.setChecked(state.get("hidden") is True)
         if not page.set_root(root):

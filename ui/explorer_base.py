@@ -123,6 +123,7 @@ class ExplorerPage(QWidget):
         row.addWidget(self.clear_search_button)
         if not self.virtual:
             row = FlowLayout()
+            self.search_command_row = row
             layout.addLayout(row)
             self.search_filters_button = QPushButton(tr("Filters…"))
             self.search_tools_button = QPushButton(tr("Search Tools…"))

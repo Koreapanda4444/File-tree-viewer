@@ -111,6 +111,9 @@ class FileCommands(QObject):
     def paste(self, destination=None):
         if not writes_allowed(self.page):
             return
+        if self.page.has_virtual_selection:
+            self.page.mutations_available()
+            return
         if isinstance(destination, bool):
             destination = None
         try:
@@ -238,6 +241,11 @@ class FileCommands(QObject):
 
     def copy_paths(self):
         paths = self.page.selected_paths()
+        if not paths:
+            model = self.page.tree.model()
+            display_path = getattr(model, "display_path_from_index", None)
+            path = display_path(self.page.tree.currentIndex()) if display_path else None
+            paths = [path] if path else []
         if paths:
             QApplication.clipboard().setText("\n".join(str(path) for path in paths))
             self.page.status_changed.emit(
@@ -280,7 +288,11 @@ class FileCommands(QObject):
         page = self.page
         paths = page.selected_paths()
         mutable = page._operable_selected_paths()
-        busy = page.operation_is_running or page.search_is_running
+        busy = (
+            page.operation_is_running
+            or page.search_is_running
+            or page.has_virtual_selection
+        )
         ready = not busy and page.model.root_path is not None
         menu = QMenu(page)
 
@@ -302,7 +314,12 @@ class FileCommands(QObject):
             self.actions["Quick Look"].isEnabled(),
         )
         add("Inspect Metadata", self.inspect_selected, not busy and len(paths) == 1)
-        add("Copy Path", self.copy_paths, bool(paths))
+        add(
+            "Copy Path",
+            self.copy_paths,
+            bool(paths)
+            or (page.search_view_active and page.tree.currentIndex().isValid()),
+        )
         add(
             "Reveal selection in tree",
             page.reveal_in_tree,
@@ -383,6 +400,7 @@ class FileCommands(QObject):
             not page.operation_is_running
             and not page.search_is_running
             and not page.close_requested
+            and not page.has_virtual_selection
         )
         selected = page._operable_selected_paths()
         states = {

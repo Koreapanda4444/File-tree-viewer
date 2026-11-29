@@ -72,17 +72,32 @@ class IntegrationChecks(unittest.TestCase):
         self.addCleanup(comparison.close)
         store = ResultTreeStore().build(comparison_records(comparison, "snapshot"))
         self.addCleanup(store.close)
+        old_entry = before.entry("src/old.txt")
+        new_entry = after.entry("src/new.txt")
+        has_identity_evidence = (
+            old_entry.identity is not None
+            and old_entry.identity == new_entry.identity
+            and old_entry.modified_ns == new_entry.modified_ns
+            and old_entry.size == new_entry.size
+        )
         self.assertEqual(
-            store.node(store.ensure("src/new.txt"))[4], "renamed_candidate"
+            store.node(store.ensure("src/new.txt"))[4],
+            "renamed_candidate" if has_identity_evidence else "created",
         )
         old = store.node(store.ensure("src/old.txt"))
         self.assertIsNone(__import__("json").loads(old[5])["after"])
+        if not has_identity_evidence:
+            self.assertEqual(old[4], "deleted")
         self.assertGreaterEqual(store.node(store.ensure("src"))[-1], 2)
         store.filter(["deleted"])
         model = ResultTreeModel(store)
         index = model.index(0, 0)
         model.fetchMore(index)
-        ghost = model.index(0, 0, index)
+        ghost = next(
+            child
+            for row in range(model.rowCount(index))
+            if model.data(child := model.index(row, 0, index)) == "deleted.txt"
+        )
         self.assertEqual(model.data(ghost), "deleted.txt")
         self.assertFalse(
             model.flags(ghost)
@@ -92,6 +107,31 @@ class IntegrationChecks(unittest.TestCase):
                 | Qt.ItemFlag.ItemIsDropEnabled
             )
         )
+
+    def test_explicit_snapshot_candidates_keep_both_read_only_locations(self):
+        from types import SimpleNamespace
+
+        from snapshot_compare import SnapshotChange
+
+        def changes():
+            yield SnapshotChange(
+                SnapshotChangeKind.RENAMED,
+                "src/old.txt",
+                "src/new.txt",
+                {"identity": "recorded-file-id", "size": 4},
+                {"identity": "recorded-file-id", "size": 4},
+                "Unique matching filesystem identity and metadata; candidate only",
+            )
+
+        records = list(
+            comparison_records(SimpleNamespace(iter_changes=changes), "snapshot")
+        )
+        self.assertEqual({r.path for r in records}, {"src/old.txt", "src/new.txt"})
+        self.assertTrue(all(r.status == "renamed_candidate" for r in records))
+        self.assertTrue(all("candidate only" in r.basis for r in records))
+        ghost = next(r for r in records if r.path == "src/old.txt")
+        self.assertIsNone(ghost.after)
+        self.assertIsNotNone(ghost.before)
 
     def test_folder_tree_distinguishes_metadata_and_verified_hashes(self):
         import os
@@ -401,7 +441,7 @@ class IntegrationChecks(unittest.TestCase):
             "ui.external_open.QDesktopServices.openUrl", return_value=True
         ) as request:
             self.assertTrue(open_external(path, self.window))
-            self.assertEqual(request.call_args.args[0].toLocalFile(), str(path))
+            self.assertEqual(Path(request.call_args.args[0].toLocalFile()), path)
         with (
             patch(
                 "ui.external_open.QFileDialog.getOpenFileName",

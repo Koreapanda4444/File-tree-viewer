@@ -337,6 +337,10 @@ matching locations, including both old and new locations for move/rename candida
 The selected row shows stored before/after metadata and its decision evidence.
 Metadata equality does not prove content equality. Folder comparison includes
 SHA-256 values only when its existing verification engine calculated them.
+Move/rename candidates require a unique recorded file identity and matching metadata.
+When the scan provides no identity (including Windows directory-entry APIs that
+return zero inode values), separate created/deleted rows remain; names alone are
+not used to infer a move.
 
 Deleted paths are virtual entries. Plan rows describe proposed changes, not files
 already written. Neither can be opened or dragged as current files. **Reveal current

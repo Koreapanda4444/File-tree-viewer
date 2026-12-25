@@ -13,14 +13,32 @@ sys.path.insert(0, str(ROOT))
 from version import __version__
 
 
+def trim_transparent_padding(image):
+    """Keep every visible source pixel and remove only transparent outer space."""
+    left, top, right, bottom = image.width(), image.height(), -1, -1
+    for y in range(image.height()):
+        visible = [x for x in range(image.width()) if image.pixel(x, y) >> 24]
+        if visible:
+            left, right = min(left, visible[0]), max(right, visible[-1])
+            top, bottom = min(top, y), y
+    if right < left:
+        raise ValueError("The application icon must contain visible pixels")
+    side = max(right - left + 1, bottom - top + 1)
+    x = max(0, min((left + right + 1 - side) // 2, image.width() - side))
+    y = max(0, min((top + bottom + 1 - side) // 2, image.height() - side))
+    return image.copy(x, y, side, side)
+
+
 def generate_icons():
     """Use one master for Qt's PNG and every Windows icon representation."""
     source = QImage(str(ROOT / "assets" / "app-icon-source.png"))
     if source.isNull() or source.width() != source.height():
         raise ValueError("A square application icon master is required")
+    small_source = trim_transparent_padding(source)
     images = []
     for size in (16, 20, 24, 32, 40, 48, 64, 128, 256):
-        scaled = source.scaled(
+        master = small_source if size <= 64 else source
+        scaled = master.scaled(
             size,
             size,
             Qt.AspectRatioMode.KeepAspectRatio,

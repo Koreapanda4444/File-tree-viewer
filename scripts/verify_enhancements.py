@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import faulthandler
 import sys
 import tempfile
 import time
@@ -20,6 +21,9 @@ from ui.command_palette import collect_commands
 from ui.commands import migrate_keys
 from ui.window import MainWindow
 
+# Report every thread if a GUI callback or shutdown stalls the test process.
+# All GUI regression suites import this helper; healthy runs finish well within it.
+faulthandler.dump_traceback_later(180, exit=True)
 APP = QApplication.instance() or QApplication([])
 
 

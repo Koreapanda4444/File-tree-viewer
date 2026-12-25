@@ -522,7 +522,9 @@ class LiveUXChecks(unittest.TestCase):
 
     def test_catalog_placeholders_and_language_docs_are_consistent(self):
         root = Path(__file__).resolve().parents[1]
-        catalog = json.loads((root / "ui/translations/ko.json").read_text())
+        catalog = json.loads(
+            (root / "ui/translations/ko.json").read_text(encoding="utf-8")
+        )
         formatter = Formatter()
         for source, target in catalog.items():
             fields = lambda value: {
@@ -535,7 +537,7 @@ class LiveUXChecks(unittest.TestCase):
             "docs/usage.md",
             "docs/ko/usage.md",
         ):
-            text = (root / name).read_text()
+            text = (root / name).read_text(encoding="utf-8")
             self.assertNotIn("restart required", text.lower())
             self.assertNotIn("언어 변경 후에는 앱을 재시작", text)
 

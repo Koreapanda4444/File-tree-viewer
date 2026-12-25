@@ -169,6 +169,23 @@ class CommandPalette(QDialog):
         layout.addLayout(controls)
         self.filter_commands()
         self.search.setFocus()
+        from ui.live_language import on_language_changed
+
+        on_language_changed(self, self.retranslate)
+
+    def retranslate(self):
+        selected = self.selected()
+        key = selected.key if selected is not None else None
+        folders = [
+            command for command in self.commands if command.key.startswith("folder:")
+        ]
+        self.commands = collect_commands(self.window) + folders
+        self.filter_commands()
+        if key:
+            for index, command in enumerate(self.visible_commands):
+                if command.key == key:
+                    self.list.setCurrentRow(index)
+                    break
 
     def filter_commands(self):
         query = self.search.text().strip()

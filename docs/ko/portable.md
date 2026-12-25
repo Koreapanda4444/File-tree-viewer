@@ -12,7 +12,7 @@ Windows x64용입니다. 프로그램과 `data`에 쓸 수 있는 일반 사용�
 
 ## 설정과 언어
 
-**Settings → Preferences**에서 한국어·영어와 Light·Dark·System 테마를 선택합니다. 한국어 화면에서는 **설정 → 환경설정**입니다. 언어 변경 후에는 앱을 재시작하세요.
+**Settings → Preferences**에서 한국어·영어와 Light·Dark·System 테마를 선택합니다. 한국어 화면에서는 **설정 → 환경설정**입니다. 언어는 열린 화면에 즉시 반영되며 재시작할 필요가 없습니다. **확인**으로 선택을 저장하며 **취소**하면 이전 언어로 돌아갑니다.
 
 - `data/settings/preferences.ini`: 설정, 창·패널 배치, 즐겨찾기, 최근 위치 등
 - `data/history/operation-history.sqlite3`: 작업 기록 색인

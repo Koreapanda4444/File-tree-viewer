@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QStyledItemDelegate, QStyleOptionViewItem
 
 from real.sorting import GROUP_ROLE
+from ui.i18n import tr
 
 
 class FileGroupDelegate(QStyledItemDelegate):
@@ -28,7 +29,7 @@ class FileGroupDelegate(QStyledItemDelegate):
             painter.setFont(font)
             painter.setPen(option.palette.text().color())
             painter.drawText(
-                heading.adjusted(4, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter, group
+                heading.adjusted(4, 0, -4, 0), Qt.AlignmentFlag.AlignVCenter, tr(group)
             )
         painter.restore()
         item = QStyleOptionViewItem(option)

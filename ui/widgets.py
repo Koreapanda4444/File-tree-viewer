@@ -16,16 +16,19 @@ class ElidedPathLabel(PlainLabel):
         self.full_text = ""
         self.setMinimumWidth(80)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        from ui.live_language import on_language_changed
+
+        on_language_changed(self, self.refresh_text)
 
     def set_path(self, text):
-        self.full_text = str(text)
+        self.full_text = text
         self.setToolTip(self.full_text)
         self.refresh_text()
 
     def refresh_text(self):
         self.setText(
             self.fontMetrics().elidedText(
-                self.full_text, Qt.TextElideMode.ElideMiddle, max(1, self.width())
+                str(self.full_text), Qt.TextElideMode.ElideMiddle, max(1, self.width())
             )
         )
 

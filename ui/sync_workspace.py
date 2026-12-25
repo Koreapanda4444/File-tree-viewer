@@ -43,7 +43,9 @@ class SyncWorkspace(QGroupBox):
         self.discard_button.setEnabled(self.plan is not None and self.dialog is None)
         if self.plan is not None:
             status = (
-                f"; execution: {self.result.status}" if self.result else "; not applied"
+                tr("; execution: {value0}", value0=self.result.status)
+                if self.result
+                else "; not applied"
             )
             self.summary.setText(
                 tr(

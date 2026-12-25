@@ -55,7 +55,7 @@ from ui.chrome import action_menu
 from ui.conflicts import ConflictResolutionDialog
 from ui.diagnostics import DiagnosticDialog, DiagnosticWorker, DuplicateReviewWorker
 from ui.feedback import show_error
-from ui.i18n import tr
+from ui.i18n import join_text, tr
 from ui.performance import (
     AnalysisReportWorker,
     PlanLoadWorker,
@@ -110,9 +110,9 @@ __all__ = [
 class PlanExplorerPage(QWidget):
     snapshot_ready = Signal(object)
     filesystem_changed = Signal(object)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     task_failed = Signal(str)
-    task_progress = Signal(str, int, int)
+    task_progress = Signal(object, int, int)
     ready_to_close = Signal()
 
     def __init__(self) -> None:
@@ -678,7 +678,10 @@ class PlanExplorerPage(QWidget):
                 entry = self.snapshot.entry(source)
                 if entry is None or entry.error:
                     raise ValueError(
-                        f"Source is missing or inaccessible in the snapshot: {source}"
+                        tr(
+                            "Source is missing or inaccessible in the snapshot: {value0}",
+                            value0=source,
+                        )
                     )
                 target = join_plan_path(destination, entry.name)
                 if source == target:
@@ -1083,7 +1086,7 @@ class PlanExplorerPage(QWidget):
         self.plan = loaded
         self._refresh_plan_list()
         root_note = (
-            f" (originally saved for {source_root})"
+            tr(" (originally saved for {value0})", value0=source_root)
             if source_root
             and self.snapshot is not None
             and source_root != str(self.snapshot.root)
@@ -1719,11 +1722,14 @@ class PlanExplorerPage(QWidget):
             "Undo multi-root synchronization"
             if coordinated
             else "Undo last applied Plan",
-            f"Undo the last applied Plan on:\n{root_description}\n\n"
+            tr("Undo the last applied Plan on:\n{value0}\n\n", value0=root_description)
             + (
                 "All operations in BOTH participant roots will be restored together. "
                 if coordinated
-                else f"This will reverse {len(record.completed_operation_ids):,} operation(s). "
+                else tr(
+                    "This will reverse {value0:,} operation(s). ",
+                    value0=len(record.completed_operation_ids),
+                )
             )
             + "The current filesystem will be checked for path conflicts first.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1912,17 +1918,20 @@ class PlanExplorerPage(QWidget):
             for op in self.plan.operations
             if op.conflict_policy is not ConflictPolicy.SKIP
         )
-        summary = ", ".join(
-            tr(
-                "{count:,} {action}",
-                count=count,
-                action=tr(action.replace("_", " ").title()),
-            )
-            for action, count in sorted(counts.items())
+        summary = join_text(
+            ", ",
+            (
+                tr(
+                    "{count:,} {action}",
+                    count=count,
+                    action=tr(action.replace("_", " ").title()),
+                )
+                for action, count in sorted(counts.items())
+            ),
         )
         self.plan_count.setText(
             tr("PLAN — {count:,} staged operation(s)", count=len(self.plan))
-            + (f" | {summary}" if summary else "")
+            + (" | " + summary if summary else "")
         )
         self.plan_count.setToolTip(
             tr(

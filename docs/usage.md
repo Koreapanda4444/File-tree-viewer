@@ -66,7 +66,7 @@ The audit index is `data/history/operation-history.sqlite3` beside the program e
 
 ## Appearance and shortcuts
 
-**Settings → Preferences** selects English or Korean (restart required), Light, Dark or System theme, preview settings and the default policy for newly staged operations. System follows the color-scheme information supplied by Qt. Comparison colors adapt to the palette. Qt icons and scaling support high DPI.
+**Settings → Preferences** selects English or Korean (applied immediately), Light, Dark or System theme, preview settings and the default policy for newly staged operations. System follows the color-scheme information supplied by Qt. Comparison colors adapt to the palette. Qt icons and scaling support high DPI.
 
 **View** controls Real, Virtual and Plan panes. Splitter sizes and visibility persist. The last pane in a split group cannot be hidden, and **Restore All Panels** restores the full layout. File-view tools and operation buttons wrap on smaller windows.
 

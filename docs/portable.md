@@ -14,7 +14,8 @@ Do not run inside the ZIP or copy only the executable.
 ## Settings and language
 
 **Settings → Preferences** selects English/Korean and Light/Dark/System themes.
-Restart after changing the language.
+Language changes apply immediately to open windows; no restart is needed. Choose
+**OK** to save the selection, or **Cancel** to restore the previous language.
 
 - `data/settings/preferences.ini`: settings, window/panel layout, favorites and recent locations.
 - `data/history/operation-history.sqlite3`: operation-history index.

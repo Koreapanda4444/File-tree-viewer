@@ -21,7 +21,7 @@ from PySide6.QtCore import (
 from real.directory_index import DirectoryFilter, DirectoryIndexJob
 from real.file_clipboard import model_file_mime
 from real.icons import FileIconCache
-from ui.i18n import tr
+from ui.i18n import file_type_text, tr
 from write_policy import policy
 
 PAGE_SIZE = 256
@@ -385,7 +385,7 @@ class FileTreeModel(QAbstractItemModel):
             if index.column() == 0:
                 return node.name
             if index.column() == 1:
-                return tr(_file_type(node))
+                return file_type_text(_file_type(node))
 
             node.load_details()
             if index.column() == 2:

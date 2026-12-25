@@ -8,6 +8,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QToolTip, QWidget
 
 from ui.analysis import format_size
+from ui.i18n import tr
 
 
 def partition_tiles(items, rectangle):
@@ -75,7 +76,7 @@ class UsageTreemap(QWidget):
         if not self.tiles:
             painter.setPen(self.palette().text().color())
             painter.drawText(
-                self.rect(), Qt.AlignmentFlag.AlignCenter, "No non-empty files"
+                self.rect(), Qt.AlignmentFlag.AlignCenter, tr("No non-empty files")
             )
         for rectangle, (entry, size) in self.tiles:
             kind = (
@@ -93,7 +94,9 @@ class UsageTreemap(QWidget):
             painter.drawRect(rectangle.adjusted(1, 1, -1, -1))
             if rectangle.width() > 65 and rectangle.height() > 34:
                 label = (
-                    "Other items" if entry is None else PurePosixPath(entry.path).name
+                    tr("Other items")
+                    if entry is None
+                    else PurePosixPath(entry.path).name
                 )
                 text = painter.fontMetrics().elidedText(
                     label, Qt.TextElideMode.ElideMiddle, int(rectangle.width()) - 12

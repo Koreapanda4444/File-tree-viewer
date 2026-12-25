@@ -43,7 +43,7 @@ class SyncPreviewWorker(CancellableWorker):
 
 
 class SyncPreviewDialog(QDialog):
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, plan, parent=None):
         super().__init__(parent)

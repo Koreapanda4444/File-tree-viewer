@@ -33,7 +33,12 @@ def create_dependencies_dialog(plan: FilePlan, parent: QWidget) -> QDialog:
     ]
     for edge in report.edges[:500]:
         lines.append(
-            f"Step {positions[edge.operation_id]} requires step {positions[edge.requires_id]}: {edge.reason}"
+            tr(
+                "Step {value0} requires step {value1}: {value2}",
+                value0=positions[edge.operation_id],
+                value1=positions[edge.requires_id],
+                value2=edge.reason,
+            )
         )
     for cycle in report.cycles[:100]:
         lines.append(

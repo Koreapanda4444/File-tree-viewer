@@ -59,7 +59,7 @@ class DiskUsageWorker(CancellableWorker):
 
 
 class DiskUsageDialog(QDialog):
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     reveal_requested = Signal(object)
     stage_requested = Signal(str, object, object)
 
@@ -246,7 +246,13 @@ class DiskUsageDialog(QDialog):
         self.reveal_button.setEnabled(entry is not None)
         self.stage_button.setEnabled(entry is not None)
         self.details.setText(
-            f"{entry.path} · Logical {format_size(entry.logical)} · Unique {format_size(entry.unique)} · {entry.error or 'Scanned metadata; files may have changed'}"
+            tr(
+                "{value0} · Logical {value1} · Unique {value2} · {value3}",
+                value0=entry.path,
+                value1=format_size(entry.logical),
+                value2=format_size(entry.unique),
+                value3=entry.error or "Scanned metadata; files may have changed",
+            )
             if entry is not None
             else "Select an item for details. Double-click a folder to explore."
         )

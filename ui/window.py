@@ -75,12 +75,12 @@ class MainWindow(QMainWindow):
         self.virtual_page = VirtualExplorerPage()
         self.plan_page = PlanExplorerPage()
         for page in self.real_workspace.panes:
-            page.status_changed.connect(self.statusBar().showMessage)
+            page.status_changed.connect(self.show_status_message)
             page.ready_to_close.connect(self.close)
-        self.virtual_page.status_changed.connect(self.statusBar().showMessage)
+        self.virtual_page.status_changed.connect(self.show_status_message)
         self.virtual_page.ready_to_close.connect(self.close)
         self.virtual_page.close_aborted.connect(self.cancel_pending_close)
-        self.plan_page.status_changed.connect(self.statusBar().showMessage)
+        self.plan_page.status_changed.connect(self.show_status_message)
         self.plan_page.ready_to_close.connect(self.close)
         self.tabs.addTab(self.real_workspace, tr("Real File System"))
         self.tabs.addTab(self.virtual_page, tr("Virtual File System"))
@@ -629,6 +629,9 @@ class MainWindow(QMainWindow):
         dialog.exec()
         dialog.deleteLater()
 
+    def show_status_message(self, message):
+        self.statusBar().showMessage(message)
+
     def show_task_error(self, message: str) -> None:
         if self.isEnabled():
             show_error(
@@ -637,41 +640,47 @@ class MainWindow(QMainWindow):
                 tr("The task stopped unexpectedly. Review its result before retrying."),
                 message,
             )
-        self.statusBar().showMessage("Background task failed: " + message)
+        self.statusBar().showMessage(
+            tr("Background task failed: {message}", message=message)
+        )
 
-    def apply_preferences(self, preferences: Preferences) -> None:
+    def apply_preferences(self, preferences: Preferences, *, previous=None) -> None:
+        previous = previous or self.preferences
+        initial = not getattr(self, "preferences_applied", False)
         self.preferences = preferences
-        self.theme_manager.apply(preferences.theme)
+        self.preferences_applied = True
+        set_language(preferences.language)
+        if initial or preferences.theme != previous.theme:
+            self.theme_manager.apply(preferences.theme)
         for pane in self.real_workspace.panes:
             pane.preferences = preferences
-            pane.show_hidden.setChecked(preferences.show_hidden)
+            if initial or preferences.show_hidden != previous.show_hidden:
+                pane.show_hidden.setChecked(preferences.show_hidden)
         self.plan_page.default_conflict_policy = preferences.conflict_policy
         for page in (*self.real_workspace.panes, self.virtual_page):
-            font = page.preview.font()
-            font.setPointSize(preferences.preview_font_size)
-            page.preview.setFont(font)
-            page.preview.setLineWrapMode(
-                QPlainTextEdit.LineWrapMode.WidgetWidth
-                if preferences.wrap_preview
-                else QPlainTextEdit.LineWrapMode.NoWrap
-            )
+            if initial or preferences.preview_font_size != previous.preview_font_size:
+                font = page.preview.font()
+                font.setPointSize(preferences.preview_font_size)
+                page.preview.setFont(font)
+            if initial or preferences.wrap_preview != previous.wrap_preview:
+                page.preview.setLineWrapMode(
+                    QPlainTextEdit.LineWrapMode.WidgetWidth
+                    if preferences.wrap_preview
+                    else QPlainTextEdit.LineWrapMode.NoWrap
+                )
 
     def edit_preferences(self) -> None:
-        if self.real_page.operation_is_running or self.real_page.search_is_running:
-            self.statusBar().showMessage(
-                tr(
-                    "Wait for Real operations or search to finish before changing preferences"
-                )
-            )
-            return
-        dialog = PreferencesDialog(
-            replace(
-                self.preferences, show_hidden=self.real_page.show_hidden.isChecked()
-            ),
-            self,
+        previous = replace(
+            self.preferences, show_hidden=self.real_page.show_hidden.isChecked()
         )
+        dialog = PreferencesDialog(previous, self)
+        if any(
+            p.operation_is_running or p.search_is_running
+            for p in self.real_workspace.panes
+        ):
+            dialog.language_only()
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.apply_preferences(dialog.preferences())
+            self.apply_preferences(dialog.preferences(), previous=previous)
             self.save_preferences()
         dialog.deleteLater()
 

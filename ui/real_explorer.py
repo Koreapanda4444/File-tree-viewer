@@ -63,7 +63,7 @@ from ui.file_commands import FileCommands
 from ui.file_compare import FileComparisonDialog
 from ui.file_drop import FileDropController
 from ui.file_groups import FileGroupDelegate
-from ui.i18n import add_choices, choice_text, tr
+from ui.i18n import add_choices, choice_text, file_type_text, tr
 from ui.image_preview import ImagePreviewDialog
 from ui.live_search import LiveSearch
 from ui.locations import LocationsButton, LocationStore
@@ -89,9 +89,9 @@ class RealExplorerPage(ExplorerPage):
     archive_requested = Signal(object)
     hash_requested = Signal()
     stage_requested = Signal(str)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     task_failed = Signal(str)
-    task_progress = Signal(str, int, int)
+    task_progress = Signal(object, int, int)
     ready_to_close = Signal()
     transfer_completed = Signal(str, object)
     location_changed = Signal(object)
@@ -104,7 +104,7 @@ class RealExplorerPage(ExplorerPage):
         self.locations = LocationStore()
         self.quick_access = QuickAccess(self.locations)
         self.quick_access.navigate.connect(self.set_root)
-        self.quick_access.status_changed.connect(self.status_changed)
+        self.quick_access.status_changed.connect(self.status_changed.emit)
         self.quick_access.idle.connect(
             lambda: self._emit_ready_to_close() if self.close_requested else None
         )
@@ -230,8 +230,8 @@ class RealExplorerPage(ExplorerPage):
         self.folder_icons.doubleClicked.connect(self.open_folder_index)
         self.tree.expanded.connect(self.load_expanded_folder)
         self.tree.collapsed.connect(self.release_collapsed_folder)
-        self.model.directory_error.connect(self.status_changed)
-        self.search_results.drag_error.connect(self.status_changed)
+        self.model.directory_error.connect(self.status_changed.emit)
+        self.search_results.drag_error.connect(self.status_changed.emit)
         self.path_completion = PathCompletion(
             self.location,
             lambda: self.model.root_path or Path.home(),
@@ -240,7 +240,7 @@ class RealExplorerPage(ExplorerPage):
         self.path_completion.chosen.connect(lambda value: self.navigate_address())
         self.file_revealer = FileRevealer(self.model)
         self.file_revealer.found.connect(self.reveal_file_index)
-        self.file_revealer.failed.connect(self.status_changed)
+        self.file_revealer.failed.connect(self.status_changed.emit)
         self.name_completion = PathCompletion(
             self.name_input,
             lambda: self.model.root_path or Path.home(),
@@ -280,7 +280,7 @@ class RealExplorerPage(ExplorerPage):
         self.tree.header().sectionClicked.connect(self.sort_by_header)
         self.directory_monitor = DirectoryMonitor(self.model)
         self.directory_monitor.changed.connect(self.external_directories_changed)
-        self.directory_monitor.warning.connect(self.status_changed)
+        self.directory_monitor.warning.connect(self.status_changed.emit)
         self.pending_directory_changes = set()
         self.external_refresh_timer = QTimer(self)
         self.external_refresh_timer.setInterval(500)
@@ -869,13 +869,21 @@ class RealExplorerPage(ExplorerPage):
         ):
             scanned, matched, skipped, cancelled = self.search_outcome
             if self.search_error:
-                message = f"Search stopped: {self.search_error}; {matched:,} partial result(s)"
+                message = tr(
+                    "Search stopped: {value0}; {value1:,} partial result(s)",
+                    value0=self.search_error,
+                    value1=matched,
+                )
             elif cancelled:
-                message = f"Search cancelled: {matched:,} found"
+                message = tr("Search cancelled: {value0:,} found", value0=matched)
             else:
-                message = f"Search complete: {matched:,} found in {scanned:,} items"
+                message = tr(
+                    "Search complete: {value0:,} found in {value1:,} items",
+                    value0=matched,
+                    value1=scanned,
+                )
             if skipped:
-                message += f", {skipped:,} locations skipped"
+                message += tr(", {value0:,} locations skipped", value0=skipped)
             self.status_changed.emit(message)
             if (
                 not self.search_error
@@ -884,7 +892,7 @@ class RealExplorerPage(ExplorerPage):
                 and not self.search_tools.history.record(self.search_context)
             ):
                 self.status_changed.emit(
-                    message + "; search history could not be saved"
+                    message + tr("; search history could not be saved")
                 )
 
         if self.close_requested:
@@ -1227,7 +1235,9 @@ class RealExplorerPage(ExplorerPage):
             "link target": metadata.link_target or "—",
         }
         for name, value in values.items():
-            self.detail_values[name].setText(value)
+            self.detail_values[name].setText(
+                file_type_text(value) if name == "type" else value
+            )
             self.detail_values[name].setToolTip("")
         self.display_folder_sizes(self.model.folder_sizes)
 
@@ -1491,7 +1501,9 @@ class RealExplorerPage(ExplorerPage):
                     }
                 ]
             )
-            self._show_operation_error(f"Cannot create {label}", error)
+            self._show_operation_error(
+                tr("Cannot create {value0}", value0=tr(label)), error
+            )
             return
 
         record_events(
@@ -1912,7 +1924,7 @@ class RealExplorerPage(ExplorerPage):
         self.update_action_buttons()
 
     def _show_operation_error(self, title: str, error: Exception) -> None:
-        QMessageBox.critical(self, title, str(error))
+        QMessageBox.critical(self, tr(title), str(error))
         self.status_changed.emit(str(error))
 
     def load_expanded_folder(self, index: QModelIndex) -> None:

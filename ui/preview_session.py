@@ -12,7 +12,7 @@ from ui.tasks import prepare_worker_thread
 
 class PreviewSession(QObject):
     ready = Signal(object)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     invalidated = Signal()
     stopped = Signal()
 

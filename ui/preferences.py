@@ -15,7 +15,14 @@ from PySide6.QtWidgets import (
 
 from application_paths import settings_path
 from planning import ConflictPolicy
-from ui.i18n import add_choice, add_choices, choice_text, set_choice_text, tr
+from ui.i18n import (
+    add_choice,
+    add_choices,
+    choice_text,
+    set_choice_text,
+    set_language,
+    tr,
+)
 
 
 def application_settings() -> QSettings:
@@ -132,7 +139,11 @@ class PreferencesDialog(QDialog):
         add_choice(self.language, "English", "en")
         add_choice(self.language, "한국어", "ko")
         self.language.setCurrentIndex(1 if preferences.language == "ko" else 0)
-        form.addRow(tr("Language (restart required)"), self.language)
+        self.original_language = preferences.language
+        self.language.currentIndexChanged.connect(
+            lambda: set_language(self.language.currentData())
+        )
+        form.addRow(tr("Language"), self.language)
         self.theme = QComboBox()
         add_choices(self.theme, ("System", "Light", "Dark"))
         set_choice_text(self.theme, preferences.theme)
@@ -164,6 +175,28 @@ class PreferencesDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def language_only(self):
+        for widget in (
+            self.theme,
+            self.hidden,
+            self.wrap,
+            self.font_size,
+            self.edit_size,
+            self.preview_size,
+            self.policy,
+        ):
+            widget.setEnabled(False)
+        self.language.setToolTip(
+            tr(
+                "Other preferences are unavailable while file operations or searches are running."
+            )
+        )
+
+    def done(self, result):
+        if result != QDialog.DialogCode.Accepted:
+            set_language(self.original_language)
+        super().done(result)
+
     def _spin(self, value, minimum, maximum):
         field = QSpinBox()
         field.setRange(minimum, maximum)
@@ -177,7 +210,7 @@ class PreferencesDialog(QDialog):
             self.font_size.value(),
             self.edit_size.value(),
             self.preview_size.value(),
-            self.policy.currentData(),
+            ConflictPolicy(self.policy.currentData()),
             choice_text(self.theme),
             self.language.currentData(),
         )

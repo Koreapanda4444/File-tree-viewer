@@ -125,7 +125,7 @@ class FolderComparisonDialog(QDialog):
     filesystem_changed = Signal(object)
     sync_requested = Signal(object)
     ready_to_close = Signal()
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, initial=None, parent=None, *, stage_sync=None):
         super().__init__(parent)

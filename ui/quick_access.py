@@ -53,7 +53,7 @@ class LocationsWorker(CancellableWorker):
 
 class QuickAccess(QWidget):
     idle = Signal()
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     navigate = Signal(object)
 
     def __init__(self, store):
@@ -127,8 +127,9 @@ class QuickAccess(QWidget):
                 title.setFlags(Qt.ItemFlag.NoItemFlags)
                 add_choice(self.list, title)
                 section = category
+            name = Path(path).name or path
             item = QListWidgetItem(
-                (Path(path).name or path) + (" (unavailable)" if not available else "")
+                name if available else tr("{path} (unavailable)", path=name)
             )
             item.setData(Qt.ItemDataRole.UserRole, path)
             item.setToolTip(path)

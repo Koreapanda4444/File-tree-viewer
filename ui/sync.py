@@ -131,7 +131,7 @@ class SyncTableModel(QAbstractTableModel):
 class SyncReviewDialog(QDialog):
     filesystem_changed = Signal(object)
     ready_to_close = Signal()
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, plan, parent=None, *, application_result=None):
         super().__init__(parent)
@@ -369,7 +369,11 @@ class SyncReviewDialog(QDialog):
 
             self.details.setPlainText(json.dumps(asdict(result), default=str, indent=2))
             self.summary.setText(
-                f"Synchronization {result.status}: {result.completed:,} processed item(s)"
+                tr(
+                    "Synchronization {value0}: {value1:,} processed item(s)",
+                    value0=result.status,
+                    value1=result.completed,
+                )
                 + (f"\n{result.error}" if result.error else "")
             )
             for root in result.roots:

@@ -56,7 +56,7 @@ class RecoveryHistoryWorker(CancellableWorker):
 class RecoveryHistoryDialog(QDialog):
     undo_requested = Signal(object)
     recover_requested = Signal(object)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, root, parent=None):
         super().__init__(parent)
@@ -172,7 +172,11 @@ class RecoveryHistoryDialog(QDialog):
         self.table.blockSignals(False)
         self.summary.setText(
             error
-            or f"{self.root}\n{len(self.rows):,} transactions shown (maximum 1,000). Recovery data is preserved; selecting a row does not modify files."
+            or tr(
+                "{value0}\n{value1:,} transactions shown (maximum 1,000). Recovery data is preserved; selecting a row does not modify files.",
+                value0=self.root,
+                value1=len(self.rows),
+            )
         )
 
     def select_row(self):

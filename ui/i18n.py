@@ -12,10 +12,79 @@ _language = "en"
 _catalog = {}
 _reverse_catalog = {}
 _qt_translator = None
+_initialized = False
+
+
+class TranslatedText(str):
+    """Carry message provenance through Qt setters, never infer it from user text."""
+
+    def __new__(cls, source="", values=None, *, parts=None):
+        obj = super().__new__(cls, cls._render(source, values or {}, parts))
+        obj.source, obj.values, obj.parts = source, values or {}, parts
+        return obj
+
+    @staticmethod
+    def _render(source, values, parts):
+        if parts is not None:
+            return "".join(str(part) for part in parts)
+        result = _catalog.get(source, source)
+        return (
+            result.format(
+                **{
+                    key: str(value) if isinstance(value, TranslatedText) else value
+                    for key, value in values.items()
+                }
+            )
+            if values
+            else result
+        )
+
+    def __str__(self):
+        return self._render(self.source, self.values, self.parts)
+
+    def __add__(self, other):
+        return (
+            TranslatedText(parts=(self, other))
+            if isinstance(other, str)
+            else NotImplemented
+        )
+
+    def __radd__(self, other):
+        return (
+            TranslatedText(parts=(other, self))
+            if isinstance(other, str)
+            else NotImplemented
+        )
+
+
+def join_text(separator, values):
+    parts = []
+    for value in values:
+        if parts:
+            parts.append(separator)
+        parts.append(value)
+    return TranslatedText(parts=tuple(parts))
+
+
+def file_type_text(value):
+    if value.endswith(" File"):
+        return tr("{extension} File", extension=value[:-5])
+    return tr(value)
 
 
 def set_language(language):
-    global _language, _catalog, _qt_translator, _reverse_catalog
+    global _language, _catalog, _qt_translator, _reverse_catalog, _initialized
+    from ui.live_language import install, refresh
+
+    install()
+    language = language if language in {"en", "ko"} else "en"
+    app = QApplication.instance()
+    if (
+        _initialized
+        and language == _language
+        and (app is None or _qt_translator is not None)
+    ):
+        return
     _language = language if language in {"en", "ko"} else "en"
     _catalog = {}
     if _language == "ko":
@@ -43,13 +112,16 @@ def set_language(language):
                 "qt_ko", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
             )
             app.installTranslator(_qt_translator)
+    _initialized = True
+    refresh()
 
 
 def tr(source, **values):
     if not isinstance(source, str):
         return source
-    result = _catalog.get(source, source)
-    return result.format(**values) if values else result
+    if isinstance(source, TranslatedText) and not values:
+        return source
+    return TranslatedText(source, values)
 
 
 def source_text(display):

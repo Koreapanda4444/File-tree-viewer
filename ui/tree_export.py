@@ -263,7 +263,10 @@ class TreeExportDialog(QDialog):
     def save_tree(self):
         format = self.format.currentData()
         path, _ = QFileDialog.getSaveFileName(
-            self, tr("Save Tree Export"), f"tree.{format}", f"Tree export (*.{format})"
+            self,
+            tr("Save Tree Export"),
+            f"tree.{format}",
+            tr("Tree export (*.{value0})", value0=format),
         )
         if path:
             self.start(destination=path)

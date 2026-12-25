@@ -14,7 +14,7 @@ from PySide6.QtCore import (
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
 from ui.explorer_base import ExplorerPage
-from ui.i18n import tr
+from ui.i18n import file_type_text, tr
 from ui.tasks import prepare_worker_thread
 from virtual.workspace import (
     VirtualNode,
@@ -30,9 +30,9 @@ from write_policy import policy, writes_allowed
 
 class VirtualExplorerPage(ExplorerPage):
     staged_workspace = Signal(object)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
     task_failed = Signal(str)
-    task_progress = Signal(str, int, int)
+    task_progress = Signal(object, int, int)
     ready_to_close = Signal()
     close_aborted = Signal()
 
@@ -137,7 +137,9 @@ class VirtualExplorerPage(ExplorerPage):
             ),
         }
         for name, value in values.items():
-            self.detail_values[name].setText(value)
+            self.detail_values[name].setText(
+                file_type_text(value) if name == "type" else value
+            )
 
         if node.is_directory:
             self._set_preview_text("")
@@ -242,9 +244,11 @@ class VirtualExplorerPage(ExplorerPage):
                 directory=directory,
             )
         except (OSError, ValueError) as error:
-            self._show_virtual_error(f"Cannot create virtual {label}", error)
+            self._show_virtual_error(
+                tr("Cannot create virtual {value0}", value0=tr(label)), error
+            )
             return
-        self._finish_model_change(record, f"Created {name}")
+        self._finish_model_change(record, tr("Created {value0}", value0=name))
 
     def rename_selected(self) -> None:
         selected = self._operable_selected_nodes()
@@ -264,7 +268,9 @@ class VirtualExplorerPage(ExplorerPage):
         except (OSError, ValueError) as error:
             self._show_virtual_error("Cannot rename virtual item", error)
             return
-        self._finish_model_change(record, f"Renamed to {name.strip()}")
+        self._finish_model_change(
+            record, tr("Renamed to {value0}", value0=name.strip())
+        )
 
     def transfer_selected(self, action: str) -> None:
         selected = self._operable_selected_nodes()
@@ -279,11 +285,17 @@ class VirtualExplorerPage(ExplorerPage):
         try:
             record = self._run_model_change(operation, selected, destination)
         except (OSError, ValueError) as error:
-            self._show_virtual_error(f"Cannot {action} virtual item", error)
+            self._show_virtual_error(
+                tr("Cannot {value0} virtual item", value0=tr(action)), error
+            )
             return
         self._finish_model_change(
             record,
-            f"{action.title()} complete: {len(record.items)} item(s)",
+            tr(
+                "{value0} complete: {value1} item(s)",
+                value0=tr(action.title()),
+                value1=len(record.items),
+            ),
         )
 
     def _ask_destination(self, action: str) -> VirtualNode | None:
@@ -316,7 +328,9 @@ class VirtualExplorerPage(ExplorerPage):
         if answer != QMessageBox.StandardButton.Yes:
             return
         record = self._run_model_change(self.model.delete_items, selected)
-        self._finish_model_change(record, f"Deleted {len(record.items)} item(s)")
+        self._finish_model_change(
+            record, tr("Deleted {value0} item(s)", value0=len(record.items))
+        )
 
     def undo_last_operation(self) -> None:
         if not self.undo_stack or not self._confirm_editor_transition():
@@ -637,7 +651,7 @@ class VirtualExplorerPage(ExplorerPage):
         self.preview_loading = False
 
     def _show_virtual_error(self, title: str, error: Exception) -> None:
-        QMessageBox.warning(self, title, str(error))
+        QMessageBox.warning(self, tr(title), str(error))
         self.status_changed.emit(str(error))
 
     def _configure_columns(self) -> None:

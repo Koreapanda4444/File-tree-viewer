@@ -41,6 +41,8 @@ class FolderTabs(QWidget):
         self.bar.currentChanged.connect(self.switch)
         self.bar.tabCloseRequested.connect(self.close_tab)
         page.location_changed.connect(self.sync)
+        from ui.live_language import on_language_changed
+        on_language_changed(self, self.retranslate)
         for shortcut, callback in (
             ("Ctrl+T", self.new_tab),
             ("Ctrl+W", lambda: self.close_tab(self.bar.currentIndex())),
@@ -52,6 +54,12 @@ class FolderTabs(QWidget):
             action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             action.triggered.connect(callback)
             page.addAction(action)
+
+    def retranslate(self):
+        for index in range(self.bar.count()):
+            session = self.bar.tabData(index)
+            if session is not None and session.path is None:
+                self.bar.setTabText(index, tr("New Tab"))
 
     def index_of(self, session):
         return next(

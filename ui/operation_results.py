@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ui.i18n import add_choices, choice_text, tr
+from ui.i18n import add_choices, choice_text, join_text, tr
 from ui.widgets import PlainLabel
 from virtual.storage import format_size
 from write_policy import policy
@@ -83,9 +83,12 @@ class OperationResultsModel(QAbstractTableModel):
         self.elapsed = time.monotonic() - self.started
 
     def summary(self):
-        counts = ", ".join(
-            f"{self.counts[status]:,} {tr(status)}"
-            for status in ("success", "failed", "skipped", "cancelled")
+        counts = join_text(
+            ", ",
+            (
+                tr("{count:,} {status}", count=self.counts[status], status=tr(status))
+                for status in ("success", "failed", "skipped", "cancelled")
+            ),
         )
         elapsed = (
             self.elapsed

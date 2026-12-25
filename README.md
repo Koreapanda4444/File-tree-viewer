@@ -136,7 +136,7 @@ restriction and does not change OS permissions or protect against other programs
 ### Exports and workspace preferences
 
 Preview, copy or export folder trees as TXT, Markdown or JSON. Browse operation
-and recovery history and export reports as JSON, CSV or HTML. English/Korean UI,
+and recovery history and export reports as JSON, CSV or HTML. English/Korean UI with immediate language switching,
 light/dark/system themes and saved panel layouts support everyday use.
 **Ctrl+P** opens quick commands with favorites and recent-command history.
 

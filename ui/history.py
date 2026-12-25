@@ -61,7 +61,7 @@ class HistoryQueryWorker(CancellableWorker):
 
 class HistoryDialog(QDialog):
     reveal_requested = Signal(object)
-    status_changed = Signal(str)
+    status_changed = Signal(object)
 
     def __init__(self, parent=None, *, store=None):
         super().__init__(parent)
@@ -260,7 +260,9 @@ class HistoryDialog(QDialog):
             self.previous_button.setEnabled(self.offset > 0)
             self.next_button.setEnabled(len(self.rows) == 250)
             self.select_row()
-            self.summary.setText(error or f"Exported filtered history: {rows}")
+            self.summary.setText(
+                error or tr("Exported filtered history: {value0}", value0=rows)
+            )
             return
         self.next_button.setEnabled(len(rows) > 250)
         self.previous_button.setEnabled(self.offset > 0)
@@ -290,7 +292,11 @@ class HistoryDialog(QDialog):
         self.reveal_button.setEnabled(False)
         self.summary.setText(
             error
-            or f"{len(self.rows):,} events · offset {self.offset:,} · history is an audit index; restoration uses the original Journal"
+            or tr(
+                "{value0:,} events · offset {value1:,} · history is an audit index; restoration uses the original Journal",
+                value0=len(self.rows),
+                value1=self.offset,
+            )
         )
 
     def change_page(self, delta):

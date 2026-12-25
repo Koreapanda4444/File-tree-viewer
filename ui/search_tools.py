@@ -112,12 +112,16 @@ class SearchTools(QObject):
 
     @staticmethod
     def label(request):
-        query = request.query or (
-            f"Contents: {request.options.content_query}"
-            if request.options.content_query
-            else "Filtered search"
+        query = (
+            request.query[:80]
+            if request.query
+            else (
+                tr("Contents: {value0}", value0=request.options.content_query[:80])
+                if request.options.content_query
+                else tr("Filtered search")
+            )
         )
-        return query[:80] + (f" — {request.root}" if request.root else "")
+        return query + (f" — {request.root}" if request.root else "")
 
     def restore(self, request):
         page = self.page
@@ -136,7 +140,7 @@ class SearchTools(QObject):
         page.search_options = request.options
         page.search_input.setText(request.query)
         page.search_filters_button.setText(
-            "Filters ●" if request.options.active else "Filters…"
+            tr("Filters ●" if request.options.active else "Filters…")
         )
         page.update_search_button()
         page.live_search.changed()
@@ -209,6 +213,8 @@ class SearchTools(QObject):
         page.search_export_worker = None
         if self.outcome:
             result, error = self.outcome
-            page.status_changed.emit(error or f"Exported search results: {result}")
+            page.status_changed.emit(
+                error or tr("Exported search results: {value0}", value0=result)
+            )
         if page.close_requested:
             page._emit_ready_to_close()

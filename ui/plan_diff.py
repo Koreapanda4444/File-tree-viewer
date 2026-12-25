@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from plan_diff import ChangeKind, IssueKind, PlanSimulation
-from ui.i18n import tr
+from ui.i18n import join_text, tr
 from ui.result_tree import ComparisonTreeDialog
 
 INVALID_INDEX = QModelIndex()
@@ -190,21 +190,27 @@ def summary_text(simulation: PlanSimulation) -> str:
     counts = simulation.change_counts
     issue_counts = simulation.issue_counts
     parts = [
-        f"{len(simulation.changes) - simulation.skipped_count:,} active changes",
-        f"{counts[ChangeKind.MOVED]:,} moved",
-        f"{counts[ChangeKind.COPIED]:,} copied",
-        f"{counts[ChangeKind.RENAMED]:,} renamed",
-        f"{counts[ChangeKind.CREATED]:,} created",
-        f"{counts[ChangeKind.DELETED]:,} deleted",
+        tr(
+            "{value0:,} active changes",
+            value0=len(simulation.changes) - simulation.skipped_count,
+        ),
+        tr("{value0:,} moved", value0=counts[ChangeKind.MOVED]),
+        tr("{value0:,} copied", value0=counts[ChangeKind.COPIED]),
+        tr("{value0:,} renamed", value0=counts[ChangeKind.RENAMED]),
+        tr("{value0:,} created", value0=counts[ChangeKind.CREATED]),
+        tr("{value0:,} deleted", value0=counts[ChangeKind.DELETED]),
     ]
     if simulation.skipped_count:
-        parts.append(f"{simulation.skipped_count:,} skipped")
+        parts.append(tr("{value0:,} skipped", value0=simulation.skipped_count))
     status = (
-        "Ready to apply"
+        tr("Ready to apply")
         if simulation.can_apply
         else (
-            f"Blocked: {issue_counts[IssueKind.CONFLICT]:,} conflicts, "
-            f"{issue_counts[IssueKind.INVALID]:,} invalid operations"
+            tr(
+                "Blocked: {value0:,} conflicts, {value1:,} invalid operations",
+                value0=issue_counts[IssueKind.CONFLICT],
+                value1=issue_counts[IssueKind.INVALID],
+            )
         )
     )
-    return " · ".join(parts) + f"\n{status}"
+    return join_text(" · ", parts) + "\n" + status

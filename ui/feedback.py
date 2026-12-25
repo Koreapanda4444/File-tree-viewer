@@ -25,7 +25,10 @@ def show_error(
     box.setText(summary)
     if recovery_path is not None:
         box.setInformativeText(
-            f"Keep the recovery files and resolve conflicts before applying another Plan.\nRecovery record: {recovery_path}"
+            tr(
+                "Keep the recovery files and resolve conflicts before applying another Plan.\nRecovery record: {value0}",
+                value0=recovery_path,
+            )
         )
     box.setDetailedText(details)
     box.setStandardButtons(QMessageBox.StandardButton.Close)

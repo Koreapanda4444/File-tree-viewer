@@ -16,7 +16,7 @@ from PySide6.QtCore import (
 from PySide6.QtWidgets import QApplication, QStyle
 
 from fs_paths import validate_windows_name as validate_name
-from ui.i18n import tr
+from ui.i18n import file_type_text, tr
 from virtual.planning import workspace_plan
 from virtual.storage import (
     VirtualNode,
@@ -97,7 +97,7 @@ class VirtualTreeModel(QAbstractItemModel):
             if index.column() == 0:
                 return node.name
             if index.column() == 1:
-                return file_type(node)
+                return file_type_text(file_type(node))
             if index.column() == 2:
                 return "-" if node.is_directory else format_size(node_size(node))
             if index.column() == 3:

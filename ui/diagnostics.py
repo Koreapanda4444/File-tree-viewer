@@ -271,7 +271,7 @@ def duplicate_tree(report: DiagnosticReport, *, order="savings") -> QTreeWidget:
     for number, group in enumerate(sorted_duplicate_groups(report, order), start=1):
         parent = QTreeWidgetItem(
             (
-                f"Duplicate group {number:,}",
+                tr("Duplicate group {value0:,}", value0=number),
                 format_size(group.size),
                 f"{len(group.paths):,}",
                 format_size(group.reclaimable_size),
@@ -301,13 +301,16 @@ def populate_duplicate_group(parent) -> None:
 
 def collision_tree(report: DiagnosticReport) -> QTreeWidget:
     tree = QTreeWidget()
-    tree.setHeaderLabels(("Collision / Path", "Items"))
+    tree.setHeaderLabels((tr("Collision / Path"), tr("Items")))
     tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     tree.setUniformRowHeights(True)
     tree.setColumnWidth(0, 760)
     for number, collision in enumerate(report.name_collisions, start=1):
         parent = QTreeWidgetItem(
-            (f"Case-insensitive name collision {number:,}", f"{len(collision.paths):,}")
+            (
+                tr("Case-insensitive name collision {value0:,}", value0=number),
+                f"{len(collision.paths):,}",
+            )
         )
         tree.addTopLevelItem(parent)
         for path in collision.paths:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -36,9 +36,11 @@ class WorkspaceHeader(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 10, 16, 10)
-        icon = QLabel()
-        icon.setPixmap(QApplication.windowIcon().pixmap(QSize(40, 40)))
-        layout.addWidget(icon)
+        self.icon = QLabel(self)
+        self.icon.setObjectName("applicationIcon")
+        self.icon.setFixedSize(48, 48)
+        self.refresh_icon()
+        layout.addWidget(self.icon)
         text = QVBoxLayout()
         text.setSpacing(2)
         title = QLabel(tr("File Tree Viewer"))
@@ -57,6 +59,19 @@ class WorkspaceHeader(QWidget):
         layout.addWidget(self.context)
         tabs.currentChanged.connect(self.changed)
         self.changed(0)
+
+    def refresh_icon(self):
+        self.icon.setPixmap(
+            QApplication.windowIcon().pixmap(QSize(48, 48), self.devicePixelRatioF())
+        )
+
+    def event(self, event):
+        if event.type() in (
+            QEvent.Type.Show,
+            QEvent.Type.DevicePixelRatioChange,
+        ) and hasattr(self, "icon"):
+            self.refresh_icon()
+        return super().event(event)
 
     def changed(self, index):
         self.context.setText(

@@ -27,6 +27,7 @@ def verify_archive(path):
         required = {
             "FileTreeViewer/FileTreeViewer.exe",
             "FileTreeViewer/_internal/assets/app-icon.png",
+            "FileTreeViewer/_internal/assets/app-icon.ico",
             "FileTreeViewer/_internal/ui/translations/ko.json",
             "FileTreeViewer/README.md",
             "FileTreeViewer/README.ko.md",

@@ -9,7 +9,10 @@ from application_paths import resource_path
 
 
 def application_icon():
-    return QIcon(str(resource_path("assets", "app-icon.png")))
+    path = resource_path("assets", "app-icon.ico")
+    return QIcon(
+        str(path if path.is_file() else resource_path("assets", "app-icon.png"))
+    )
 
 
 def set_windows_application_id():

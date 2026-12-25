@@ -12,7 +12,7 @@ python -m pip install -r requirements.txt "pyinstaller>=6.14,<7"
 if errorlevel 1 goto failed
 python packaging\windows_resources.py
 if errorlevel 1 goto failed
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name FileTreeViewer --contents-directory _internal --distpath dist --workpath build\windows\pyinstaller --specpath build\windows --icon "%CD%\assets\app-icon.ico" --version-file "%CD%\build\windows\version.txt" --add-data "%CD%\assets\app-icon.png;assets" --add-data "%CD%\ui\translations;ui/translations" --collect-submodules send2trash "%CD%\main.py"
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name FileTreeViewer --contents-directory _internal --distpath dist --workpath build\windows\pyinstaller --specpath build\windows --icon "%CD%\assets\app-icon.ico" --version-file "%CD%\build\windows\version.txt" --add-data "%CD%\assets\app-icon.png;assets" --add-data "%CD%\assets\app-icon.ico;assets" --add-data "%CD%\ui\translations;ui/translations" --collect-submodules send2trash "%CD%\main.py"
 if errorlevel 1 goto failed
 python scripts\verify_windows.py dist\FileTreeViewer
 if errorlevel 1 goto failed

@@ -241,6 +241,38 @@ def verify_final_features(app, window, root, wait, dialogs):
     page.tree.setCurrentIndex(model.parent(index))
     if not page.has_virtual_selection or page.new_file_button.isEnabled():
         raise RuntimeError("Packaged virtual-parent write guard failed")
+    from dataclasses import replace
+
+    from ui.i18n import tr
+
+    original_language = window.preferences.language
+    selection = page.tree.selectionModel()
+    root_node = page.model.root
+    virtual_root = window.virtual_page.model.root
+    plan = window.plan_page.plan
+    try:
+        for language in ("ko", "en", "ko", "en"):
+            window.apply_preferences(replace(window.preferences, language=language))
+            app.processEvents()
+            if (
+                page.tree.model() is not model
+                or page.tree.selectionModel() is not selection
+                or page.model.root is not root_node
+                or window.virtual_page.model.root is not virtual_root
+                or window.plan_page.plan is not plan
+                or page.new_file_button.text() != str(tr("New File"))
+                or not page.has_virtual_selection
+            ):
+                raise RuntimeError("Packaged live language/state preservation failed")
+    finally:
+        window.apply_preferences(
+            replace(window.preferences, language=original_language)
+        )
+    if (
+        window.workspace_header.icon.width() != 48
+        or window.workspace_header.icon.pixmap().isNull()
+    ):
+        raise RuntimeError("Packaged header icon failed")
     page.clear_search()
     app.processEvents()
 

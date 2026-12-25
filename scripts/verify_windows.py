@@ -48,10 +48,55 @@ def startup(executable, cwd, report):
         raise RuntimeError(f"Startup check exited with {result.returncode}:\n{detail}")
 
 
+def verify_embedded_icons(executable, icon_path):
+    # pefile is already installed by the Windows PyInstaller build dependency.
+    import pefile
+
+    data = icon_path.read_bytes()
+    reserved, kind, count = struct.unpack_from("<HHH", data)
+    if (reserved, kind) != (0, 1):
+        raise AssertionError("Invalid runtime ICO")
+    expected = {}
+    for index in range(count):
+        width, height, _, _, _, _, size, offset = struct.unpack_from(
+            "<BBBBHHII", data, 6 + index * 16
+        )
+        expected[width or 256, height or 256] = data[offset : offset + size]
+    if not {16, 20, 24, 32, 48, 256}.issubset(width for width, _ in expected):
+        raise AssertionError("Small or high-DPI icon sizes are missing")
+    with pefile.PE(str(executable), fast_load=True) as binary:
+        binary.parse_data_directories(
+            directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]]
+        )
+        groups, images = [], {}
+        for entry in binary.DIRECTORY_ENTRY_RESOURCE.entries:
+            if entry.id not in (3, 14):
+                continue
+            for item in entry.directory.entries:
+                resource = item.directory.entries[0].data.struct
+                content = binary.get_data(resource.OffsetToData, resource.Size)
+                if entry.id == 3:
+                    images[item.id] = content
+                else:
+                    groups.append(content)
+        for group in groups:
+            _, _, number = struct.unpack_from("<HHH", group)
+            actual = {}
+            for index in range(number):
+                width, height, _, _, _, _, _, identity = struct.unpack_from(
+                    "<BBBBHHIH", group, 6 + index * 14
+                )
+                actual[width or 256, height or 256] = images.get(identity)
+            if actual == expected:
+                return
+    raise AssertionError("EXE icon resources differ from the runtime ICO")
+
+
 def verify(directory):
     if (directory / "data").exists():
         raise AssertionError("Distribution contains user data")
     executable = directory / "FileTreeViewer.exe"
+    verify_embedded_icons(executable, directory / "_internal/assets/app-icon.ico")
     with executable.open("rb") as stream:
         if stream.read(2) != b"MZ":
             raise AssertionError("Missing Windows executable header")
@@ -103,7 +148,7 @@ def verify(directory):
         if (cwd / "data").exists() or (directory / "data").exists():
             raise AssertionError("Verification wrote outside its disposable folder")
     print(
-        "PASS: x64 EXE, both languages, Unicode path, unrelated CWD, dual panes, read-only mode, ZIP browse/extraction, Quick Look text/image/hex/PDF, folder totals/structure summary, tree layouts/reveal/expansion, comparison/search hierarchies, virtual-parent write guards, measured transfer bytes, safe failed-file retry and relocated settings/history"
+        "PASS: matching multi-size EXE/runtime icons, x64 EXE, live language switching, both languages, Unicode path, unrelated CWD, dual panes, read-only mode, ZIP browse/extraction, Quick Look text/image/hex/PDF, folder totals/structure summary, tree layouts/reveal/expansion, comparison/search hierarchies, virtual-parent write guards, measured transfer bytes, safe failed-file retry and relocated settings/history"
     )
 
 
